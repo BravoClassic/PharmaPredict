@@ -101,7 +101,7 @@ def test_baseline_migration_equals_schema_sql(scratch):
 
     expected = snapshot(scratch[FROM_SQL], FROM_SQL)
     actual = snapshot(scratch[FROM_ALEMBIC], FROM_ALEMBIC)
-    assert len(expected["tables"]) == 22  # 14 tables and 8 views: guards against an empty comparison
+    assert len(expected["tables"]) == 23  # 14 tables and 9 views: guards against an empty comparison
     for part in expected:
         assert actual[part] == expected[part], f"the migration differs from schema.sql in: {part}"
 
@@ -133,6 +133,14 @@ def schema_objects(url, name):
     return triggers, routines, body
 
 
+def views_of(url, name):
+    engine = create_engine(url)
+    with engine.connect() as conn:
+        views = conn.execute(text("SELECT table_name FROM information_schema.views WHERE table_schema = :db"), {"db": name}).scalars().all()
+    engine.dispose()
+    return views
+
+
 LEDGER = ["trg_inventory_transaction_no_delete", "trg_inventory_transaction_no_update"]
 RECEIVING = ["trg_inventory_batch_lineage_ins", "trg_inventory_batch_lineage_upd",
              "trg_receipt_item_check_ins", "trg_receipt_item_check_upd"]
@@ -146,8 +154,13 @@ def test_each_migration_can_be_undone_and_redone_one_step_at_a_time(scratch):
     complete = snapshot(url, FROM_ALEMBIC)
     triggers, routines, body = schema_objects(url, FROM_ALEMBIC)
     assert triggers == sorted(RECEIVING + LEDGER + [MOVEMENT])
-    assert routines == ["sp_check_batch_lineage", "sp_check_receipt_line"]
+    assert routines == ["sp_check_batch_lineage", "sp_check_receipt_line", "sp_dispense_fefo"]
     assert "FOR UPDATE" in body and "RECEIPT movement" in body
+
+    command.downgrade(config, "0004")  # undoes the FEFO queue and the dispense procedure
+    triggers, routines, body = schema_objects(url, FROM_ALEMBIC)
+    assert routines == ["sp_check_batch_lineage", "sp_check_receipt_line"]
+    assert "vw_fefo_queue" not in views_of(url, FROM_ALEMBIC)
 
     command.downgrade(config, "0003")  # undoes the receiving rules
     triggers, routines, body = schema_objects(url, FROM_ALEMBIC)
@@ -188,5 +201,5 @@ def test_the_receiving_rules_are_not_installed_over_data_that_already_breaks_the
     with engine.begin() as conn:
         conn.execute(text("UPDATE ReceiptItem SET PackagesReceived = 10 WHERE ReceiptItemID = 'RCI000001'"))
     command.upgrade(config, "head")  # with the data corrected it installs
-    assert schema_objects(url, FROM_ALEMBIC)[1] == ["sp_check_batch_lineage", "sp_check_receipt_line"]
+    assert schema_objects(url, FROM_ALEMBIC)[1] == ["sp_check_batch_lineage", "sp_check_receipt_line", "sp_dispense_fefo"]
     engine.dispose()
