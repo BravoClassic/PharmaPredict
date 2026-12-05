@@ -1,12 +1,15 @@
 -- PharmaPredict physical schema
--- CISC 520 / MySQL 8+
--- Source-aligned to PharmaPredict v1.2 synthetic workbook.
+-- CISC 520 / MySQL 8.4
+-- Implements logical model v1.0 (docs/LOGICAL_MODEL.md).
 -- Operational balances are derived from signed inventory movements.
 
 CREATE DATABASE IF NOT EXISTS pharmapredict
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_0900_ai_ci;
 USE pharmapredict;
+
+-- Make string literals (for example in generated columns) utf8mb4 whatever the client default is.
+SET NAMES utf8mb4;
 
 CREATE TABLE Manufacturer (
   ManufacturerID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -18,11 +21,16 @@ CREATE TABLE Medication (
   MedicationID VARCHAR(10) PRIMARY KEY,
   NDCNumber VARCHAR(20) NOT NULL,
   GenericName VARCHAR(100) NOT NULL,
-  DisplayName VARCHAR(140) NOT NULL,
-  Strength VARCHAR(40),
-  DosageForm VARCHAR(40),
+  Strength VARCHAR(40) NOT NULL,
+  DosageForm VARCHAR(40) NOT NULL,
+  -- Derived: GenericName followed by Strength (max 100 + 1 + 40 characters).
+  DisplayName VARCHAR(141) GENERATED ALWAYS AS (CONCAT(GenericName, ' ', Strength)) STORED,
   ManufacturerID INT UNSIGNED NOT NULL,
+  -- Unit of every stock quantity of this drug (tablet, capsule, pen, ...).
+  InventoryUOM VARCHAR(10) NOT NULL,
+  -- Inventory units per purchasable package.
   PackageSize INT UNSIGNED NOT NULL,
+  PackageDescription VARCHAR(60) NOT NULL,
   CONSTRAINT uq_medication_ndc UNIQUE (NDCNumber),
   CONSTRAINT ck_medication_package_size CHECK (PackageSize > 0),
   CONSTRAINT fk_medication_manufacturer
@@ -43,10 +51,8 @@ CREATE TABLE PharmacyMedication (
   MedicationID VARCHAR(10) NOT NULL,
   ReorderPoint INT UNSIGNED NOT NULL DEFAULT 0,
   TargetDaysOnHand INT UNSIGNED NOT NULL,
-  LeadTimeDays INT UNSIGNED NOT NULL,
   PRIMARY KEY (PharmacyID, MedicationID),
   CONSTRAINT ck_pm_target_days CHECK (TargetDaysOnHand > 0),
-  CONSTRAINT ck_pm_lead_days CHECK (LeadTimeDays > 0),
   CONSTRAINT fk_pm_pharmacy
     FOREIGN KEY (PharmacyID) REFERENCES Pharmacy(PharmacyID),
   CONSTRAINT fk_pm_medication
@@ -60,7 +66,11 @@ CREATE TABLE Supplier (
   Phone VARCHAR(30),
   Email VARCHAR(160),
   City VARCHAR(80),
-  State CHAR(2)
+  State CHAR(2),
+  SupplierType VARCHAR(30) NOT NULL,
+  -- Quoted lead time in business days.
+  StandardLeadTimeDays INT UNSIGNED NOT NULL,
+  CONSTRAINT ck_supplier_lead_days CHECK (StandardLeadTimeDays > 0)
 ) ENGINE=InnoDB;
 
 CREATE TABLE Employee (
@@ -74,7 +84,7 @@ CREATE TABLE PurchaseOrder (
   PurchaseOrderID VARCHAR(12) PRIMARY KEY,
   SupplierID VARCHAR(10) NOT NULL,
   PharmacyID VARCHAR(10) NOT NULL,
-  OrderedByEmployeeID VARCHAR(10) NULL,
+  OrderedByEmployeeID VARCHAR(10) NOT NULL,
   OrderDate DATE NOT NULL,
   ExpectedDate DATE,
   CONSTRAINT ck_po_expected_date
@@ -92,11 +102,15 @@ CREATE TABLE PurchaseOrderItem (
   PurchaseOrderID VARCHAR(12) NOT NULL,
   LineNumber INT UNSIGNED NOT NULL,
   MedicationID VARCHAR(10) NOT NULL,
+  -- Quantities are in packages; PackageSize is a snapshot taken at order time.
   PackagesOrdered INT UNSIGNED NOT NULL,
   PackageSize INT UNSIGNED NOT NULL,
+  -- Price per inventory unit.
   UnitCost DECIMAL(12,4) NOT NULL,
   CONSTRAINT uq_po_line UNIQUE (PurchaseOrderID, LineNumber),
   CONSTRAINT uq_po_medication UNIQUE (PurchaseOrderID, MedicationID),
+  -- Target of the composite foreign key from ReceiptItem.
+  CONSTRAINT uq_poi_item_order UNIQUE (POItemID, PurchaseOrderID),
   CONSTRAINT ck_poi_packages CHECK (PackagesOrdered > 0),
   CONSTRAINT ck_poi_package_size CHECK (PackageSize > 0),
   CONSTRAINT ck_poi_unit_cost CHECK (UnitCost >= 0),
@@ -109,24 +123,32 @@ CREATE TABLE PurchaseOrderItem (
 CREATE TABLE Receipt (
   ReceiptID VARCHAR(12) PRIMARY KEY,
   PurchaseOrderID VARCHAR(12) NOT NULL,
-  ReceiptDate DATE NOT NULL,
+  ReceiptTimestamp DATETIME NOT NULL,
   ReceivedByEmployeeID VARCHAR(10) NOT NULL,
+  -- Target of the composite foreign key from ReceiptItem.
+  CONSTRAINT uq_receipt_order UNIQUE (ReceiptID, PurchaseOrderID),
   CONSTRAINT fk_receipt_order
     FOREIGN KEY (PurchaseOrderID) REFERENCES PurchaseOrder(PurchaseOrderID),
   CONSTRAINT fk_receipt_employee
     FOREIGN KEY (ReceivedByEmployeeID) REFERENCES Employee(EmployeeID)
 ) ENGINE=InnoDB;
 
+-- PurchaseOrderID repeats a fact that follows from the receipt. It is kept on purpose
+-- (controlled redundancy): the two composite foreign keys guarantee that a received item
+-- belongs to the same purchase order as both its receipt and its order line.
 CREATE TABLE ReceiptItem (
   ReceiptItemID VARCHAR(14) PRIMARY KEY,
   ReceiptID VARCHAR(12) NOT NULL,
   POItemID VARCHAR(14) NOT NULL,
+  PurchaseOrderID VARCHAR(12) NOT NULL,
   PackagesReceived INT UNSIGNED NOT NULL,
   CONSTRAINT ck_ri_packages CHECK (PackagesReceived > 0),
   CONSTRAINT fk_ri_receipt
-    FOREIGN KEY (ReceiptID) REFERENCES Receipt(ReceiptID),
+    FOREIGN KEY (ReceiptID, PurchaseOrderID)
+    REFERENCES Receipt(ReceiptID, PurchaseOrderID),
   CONSTRAINT fk_ri_po_item
-    FOREIGN KEY (POItemID) REFERENCES PurchaseOrderItem(POItemID)
+    FOREIGN KEY (POItemID, PurchaseOrderID)
+    REFERENCES PurchaseOrderItem(POItemID, PurchaseOrderID)
 ) ENGINE=InnoDB;
 
 CREATE TABLE InventoryBatch (
@@ -134,21 +156,20 @@ CREATE TABLE InventoryBatch (
   MedicationID VARCHAR(10) NOT NULL,
   SupplierID VARCHAR(10) NOT NULL,
   PharmacyID VARCHAR(10) NOT NULL,
+  -- NULL for opening lots (stock already on hand when the ledger began).
   ReceiptItemID VARCHAR(14) NULL,
   LotNumber VARCHAR(40) NOT NULL,
   DateReceived DATE NOT NULL,
   ExpirationDate DATE NOT NULL,
+  -- Cost per inventory unit.
   UnitCost DECIMAL(12,4) NOT NULL,
-  SourceType ENUM('OPENING','RECEIPT') NOT NULL,
+  -- Derived from the receipt link, so the two can never disagree.
+  SourceType ENUM('OPENING','RECEIPT')
+    GENERATED ALWAYS AS (IF(ReceiptItemID IS NULL, 'OPENING', 'RECEIPT')) VIRTUAL,
   CONSTRAINT uq_batch_lot UNIQUE (LotNumber),
   CONSTRAINT uq_batch_receipt_item UNIQUE (ReceiptItemID),
   CONSTRAINT ck_batch_expiry CHECK (ExpirationDate > DateReceived),
   CONSTRAINT ck_batch_cost CHECK (UnitCost >= 0),
-  CONSTRAINT ck_batch_source_lineage CHECK (
-    (SourceType = 'OPENING' AND ReceiptItemID IS NULL)
-    OR
-    (SourceType = 'RECEIPT' AND ReceiptItemID IS NOT NULL)
-  ),
   CONSTRAINT fk_batch_medication
     FOREIGN KEY (MedicationID) REFERENCES Medication(MedicationID),
   CONSTRAINT fk_batch_supplier
@@ -165,13 +186,14 @@ CREATE TABLE TransactionType (
   Description VARCHAR(180) NOT NULL
 ) ENGINE=InnoDB;
 
+-- Signed inventory ledger. The balance of a batch is the sum of its QuantityChange values,
+-- expressed in the medication's inventory unit.
 CREATE TABLE InventoryTransaction (
   TransactionID VARCHAR(14) PRIMARY KEY,
   BatchID VARCHAR(12) NOT NULL,
   TransactionType VARCHAR(30) NOT NULL,
   QuantityChange INT NOT NULL,
   TransactionTimestamp DATETIME NOT NULL,
-  ReceiptItemID VARCHAR(14) NULL,
   RxNumber VARCHAR(30) NULL,
   EmployeeID VARCHAR(10) NOT NULL,
   CONSTRAINT ck_inventory_txn_nonzero CHECK (QuantityChange <> 0),
@@ -179,8 +201,6 @@ CREATE TABLE InventoryTransaction (
     FOREIGN KEY (BatchID) REFERENCES InventoryBatch(BatchID),
   CONSTRAINT fk_txn_type
     FOREIGN KEY (TransactionType) REFERENCES TransactionType(TransactionType),
-  CONSTRAINT fk_txn_receipt_item
-    FOREIGN KEY (ReceiptItemID) REFERENCES ReceiptItem(ReceiptItemID),
   CONSTRAINT fk_txn_employee
     FOREIGN KEY (EmployeeID) REFERENCES Employee(EmployeeID),
   INDEX ix_txn_batch_time (BatchID, TransactionTimestamp),
@@ -191,7 +211,7 @@ CREATE TABLE InventoryTransaction (
 CREATE TABLE ScenarioMetadata (
   MedicationID VARCHAR(10) NOT NULL,
   ScenarioTag VARCHAR(60) NOT NULL,
-  ScenarioDescription VARCHAR(255) NOT NULL,
+  ScenarioDescription VARCHAR(300) NOT NULL,
   PRIMARY KEY (MedicationID, ScenarioTag),
   CONSTRAINT fk_scenario_medication
     FOREIGN KEY (MedicationID) REFERENCES Medication(MedicationID)
@@ -205,9 +225,10 @@ INSERT INTO TransactionType (TransactionType, Direction, Description) VALUES
   ('DAMAGE','NEGATIVE','Damaged stock removed from available inventory'),
   ('ADJUSTMENT_POS','POSITIVE','Positive verified inventory adjustment'),
   ('ADJUSTMENT_NEG','NEGATIVE','Negative verified inventory adjustment')
+AS new_row
 ON DUPLICATE KEY UPDATE
-  Direction = VALUES(Direction),
-  Description = VALUES(Description);
+  Direction = new_row.Direction,
+  Description = new_row.Description;
 
 CREATE OR REPLACE VIEW vw_batch_balance AS
 SELECT
@@ -231,7 +252,6 @@ SELECT
   m.DisplayName,
   pm.ReorderPoint,
   pm.TargetDaysOnHand,
-  pm.LeadTimeDays,
   COALESCE(SUM(bb.QuantityOnHand),0) AS QuantityOnHand,
   COALESCE(SUM(bb.InventoryValue),0) AS InventoryValue,
   MIN(CASE WHEN bb.QuantityOnHand > 0 THEN bb.ExpirationDate END) AS EarliestActiveExpiration
@@ -242,7 +262,7 @@ LEFT JOIN vw_batch_balance bb
  AND bb.MedicationID = pm.MedicationID
 GROUP BY
   pm.PharmacyID,m.MedicationID,m.DisplayName,
-  pm.ReorderPoint,pm.TargetDaysOnHand,pm.LeadTimeDays;
+  pm.ReorderPoint,pm.TargetDaysOnHand;
 
 -- The source fixture is historical (2015–2016). For repeatable demos and tests,
 -- "now" is the latest transaction timestamp in the loaded fixture. A production
