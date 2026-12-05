@@ -231,10 +231,16 @@ database therefore rejects a received item whose order line belongs to a differe
 receipt (business invariant 3). The targets are the unique keys `uq_receipt_order` and
 `uq_poi_item_order`.
 
-**Rules enforced by trigger `trg_inventory_transaction_validate` (before insert on `InventoryTransaction`).**
-Sign must match the type's direction, no dispense on or after expiry, a dispense needs an
-`RxNumber`, and no movement may take a batch balance below zero.
+**Rules enforced by triggers on `InventoryTransaction`.**
+
+- `trg_inventory_transaction_validate` (before insert): the sign must match the type's direction,
+  no dispense on or after expiry, a dispense needs an `RxNumber`, and no movement may take a lot
+  balance below zero. It locks the lot first, so movements posted at the same time are checked one
+  after the other.
+- `trg_inventory_transaction_no_update` and `trg_inventory_transaction_no_delete` (before update and
+  before delete): always refuse. The ledger is append-only; a mistake is corrected by posting an
+  adjustment. `REPLACE` and `INSERT ... ON DUPLICATE KEY UPDATE` are refused as well.
 
 **Known gaps** (not drawn because the schema does not enforce them yet; see `docs/ERD_AUDIT.md`):
-over-receipt is only checked after loading (D-18), the ledger can still be changed by `UPDATE` or
-`DELETE` (D-19), and received lots are not checked against their purchase chain (D-17).
+over-receipt is only checked after loading (D-18), and received lots are not checked against their
+purchase chain (D-17). The ledger can no longer be changed (D-19, closed by migration `0003`).
