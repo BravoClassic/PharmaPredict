@@ -16,7 +16,7 @@ def mandatory_columns(conn):
         "JOIN information_schema.tables t "
         "  ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
         "WHERE c.table_schema = DATABASE() AND t.table_type = 'BASE TABLE' "
-        "  AND c.is_nullable = 'NO' "
+        "  AND c.is_nullable = 'NO' AND c.table_name NOT IN ('alembic_version') "
         "  AND c.extra NOT LIKE '%auto_increment%' AND c.extra NOT LIKE '%GENERATED%' "
         "ORDER BY c.table_name, c.ordinal_position"
     )).all()
@@ -29,7 +29,7 @@ def test_only_the_expected_columns_are_optional(conn):
         "JOIN information_schema.tables t "
         "  ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
         "WHERE c.table_schema = DATABASE() AND t.table_type = 'BASE TABLE' "
-        "  AND c.is_nullable = 'YES'"
+        "  AND c.is_nullable = 'YES' AND c.table_name NOT IN ('alembic_version')"
     )).all()}
     assert found == OPTIONAL_COLUMNS
 

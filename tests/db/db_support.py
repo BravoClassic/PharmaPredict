@@ -5,6 +5,7 @@ unchanged. All test rows use identifiers that start with ``Z`` so they are easy 
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 
 from sqlalchemy import text
@@ -310,3 +311,24 @@ def error_code(exc) -> int:
 
 def error_message(exc) -> str:
     return str(exc.orig.args[1])
+
+
+def split_sql_script(script: str) -> list[str]:
+    """Split a SQL script into statements, understanding the mysql client's DELIMITER lines."""
+    delimiter, buffer, statements = ";", [], []
+
+    def code(lines):
+        return "\n".join(l for l in lines if not l.strip().startswith("--")).rstrip()
+
+    for line in script.split("\n"):
+        match = re.match(r"DELIMITER\s+(\S+)\s*$", line.strip())
+        if match and not code(buffer).strip():
+            delimiter = match.group(1)
+            continue
+        buffer.append(line)
+        if code(buffer).endswith(delimiter):
+            statements.append("\n".join(buffer).rstrip()[: -len(delimiter)].rstrip())
+            buffer = []
+    if code(buffer).strip():
+        raise ValueError("the script ends in the middle of a statement")
+    return statements

@@ -12,6 +12,7 @@ def test_every_table_has_the_expected_primary_key(conn):
     rows = conn.execute(text(
         "SELECT table_name, column_name FROM information_schema.key_column_usage "
         "WHERE table_schema = DATABASE() AND constraint_name = 'PRIMARY' "
+        "AND table_name NOT IN ('alembic_version') "
         "ORDER BY table_name, ordinal_position"
     )).all()
     found = {}
