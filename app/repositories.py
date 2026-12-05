@@ -46,19 +46,39 @@ class InventoryRepository:
             for r in rows
         ]
 
-    def eligible_batches(self, pharmacy_id: str, medication_id: str) -> list[EligibleBatch]:
-        rows = self.session.execute(
-            text(
-                """
+    def eligible_batches(
+        self, pharmacy_id: str, medication_id: str, at: datetime | None = None
+    ) -> list[EligibleBatch]:
+        """Lots that can be dispensed, in first-expired-first-out order.
+
+        Without ``at`` this is the FEFO queue of the database, which uses its reference clock. With an
+        explicit time, expiry and reception are judged at that time instead (the same rules as the
+        ``sp_dispense_fefo`` procedure), so a lot that expired before ``at`` is never offered.
+        """
+        if at is None:
+            sql = """
                 SELECT BatchID, PharmacyID, MedicationID, LotNumber, ExpirationDate, QuantityOnHand
-                FROM vw_fefo_eligible
+                FROM vw_fefo_queue
                 WHERE PharmacyID = :pharmacy_id
                   AND MedicationID = :medication_id
-                ORDER BY ExpirationDate, BatchID
+                ORDER BY FefoRank
                 """
-            ),
-            {"pharmacy_id": pharmacy_id, "medication_id": medication_id},
-        ).mappings()
+        else:
+            sql = """
+                SELECT b.BatchID, b.PharmacyID, b.MedicationID, b.LotNumber, b.ExpirationDate, bb.QuantityOnHand
+                FROM InventoryBatch b
+                JOIN vw_batch_balance bb ON bb.BatchID = b.BatchID
+                WHERE b.PharmacyID = :pharmacy_id
+                  AND b.MedicationID = :medication_id
+                  AND bb.QuantityOnHand > 0
+                  AND b.ExpirationDate > DATE(:at)
+                  AND b.DateReceived <= DATE(:at)
+                ORDER BY b.ExpirationDate, b.DateReceived, b.BatchID
+                """
+        params = {"pharmacy_id": pharmacy_id, "medication_id": medication_id}
+        if at is not None:
+            params["at"] = at
+        rows = self.session.execute(text(sql), params).mappings()
         return [
             EligibleBatch(
                 batch_id=r["BatchID"],
@@ -73,6 +93,8 @@ class InventoryRepository:
 
     def batch_balance_for_update(self, batch_id: str) -> int:
         # Lock the physical batch row, then compute the signed balance in the same transaction.
+        # The sum is a locking read, so it sees the latest committed movements and not the older
+        # snapshot of this transaction (the movement trigger reads the same way).
         self.session.execute(
             text("SELECT BatchID FROM InventoryBatch WHERE BatchID=:batch_id FOR UPDATE"),
             {"batch_id": batch_id},
@@ -82,7 +104,8 @@ class InventoryRepository:
                 text(
                     """SELECT COALESCE(SUM(QuantityChange),0)
                        FROM InventoryTransaction
-                       WHERE BatchID=:batch_id"""
+                       WHERE BatchID=:batch_id
+                       FOR SHARE"""
                 ),
                 {"batch_id": batch_id},
             )

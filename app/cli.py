@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 
-from .db import make_session_factory, session_scope
+from .db import make_session_factory, run_with_retry, session_scope
 from .repositories import InventoryRepository
 from .services import InventoryService
 
@@ -29,6 +29,22 @@ def main() -> None:
     args = parser.parse_args()
     factory = make_session_factory()
 
+    if args.command == "dispense":
+        # The whole transaction is repeated if MySQL reports a lock wait timeout or a deadlock.
+        movements = run_with_retry(
+            factory,
+            lambda session: InventoryService(session).dispense(
+                pharmacy_id=args.pharmacy,
+                medication_id=args.medication_id,
+                quantity=args.quantity,
+                rx_number=args.rx,
+                employee_id=args.employee,
+            ),
+        )
+        for movement in movements:
+            print(movement)
+        return
+
     with session_scope(factory) as session:
         repo = InventoryRepository(session)
         service = InventoryService(session)
@@ -39,15 +55,6 @@ def main() -> None:
         elif args.command == "fefo":
             for batch in service.fefo_batches(args.pharmacy, args.medication_id):
                 print(batch)
-        elif args.command == "dispense":
-            for movement in service.dispense(
-                pharmacy_id=args.pharmacy,
-                medication_id=args.medication_id,
-                quantity=args.quantity,
-                rx_number=args.rx,
-                employee_id=args.employee,
-            ):
-                print(movement)
 
 
 if __name__ == "__main__":

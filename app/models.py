@@ -43,6 +43,5 @@ class InventoryTransaction(Base):
     transaction_type: Mapped[str] = mapped_column("TransactionType", String(30), nullable=False)
     quantity_change: Mapped[int] = mapped_column("QuantityChange", Integer, nullable=False)
     transaction_timestamp: Mapped[datetime] = mapped_column("TransactionTimestamp", DateTime, nullable=False)
-    receipt_item_id: Mapped[str | None] = mapped_column("ReceiptItemID", String(14), nullable=True)
     rx_number: Mapped[str | None] = mapped_column("RxNumber", String(30), nullable=True)
     employee_id: Mapped[str] = mapped_column("EmployeeID", String(10), nullable=False)
