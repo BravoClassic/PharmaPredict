@@ -2,6 +2,10 @@
 -- CISC 520 / MySQL 8.4
 -- Implements logical model v1.0 (docs/LOGICAL_MODEL.md).
 -- Operational balances are derived from signed inventory movements.
+--
+-- This file is the readable reference for the whole schema. The supported way to create it is
+-- the Alembic migration (alembic upgrade head); tests/db/test_migrations.py keeps the two equal.
+-- When you change one, change the other (see docs/LOCAL_SETUP.md).
 
 CREATE DATABASE IF NOT EXISTS pharmapredict
   CHARACTER SET utf8mb4

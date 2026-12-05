@@ -1,0 +1,33 @@
+# Local MySQL for development. Settings come from .env (copy .env.example first).
+#
+#   docker compose up -d       start it (first run creates the database and the app user)
+#   docker compose down        stop it, keeping the data
+#   docker compose down -v     stop it and delete the data (a clean start next time)
+#
+# The server is started with --log-bin-trust-function-creators=1. Without it MySQL 8 refuses
+# to let a non-administrator user create the stock-movement trigger (error 1419).
+services:
+  mysql:
+    image: mysql:8.4
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-pharmapredict}
+      MYSQL_USER: ${MYSQL_USERNAME:-pharmapredict_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    command:
+      - --log-bin-trust-function-creators=1
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - pharmapredict_mysql_data:/var/lib/mysql
+      - ./db/docker:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pharmapredict_mysql_data:
