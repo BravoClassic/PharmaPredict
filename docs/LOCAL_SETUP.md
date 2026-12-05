@@ -2,7 +2,7 @@
 
 How to get a working PharmaPredict database on your machine, starting from nothing. The steps
 below were run end to end on a clean machine state: a fresh MySQL server, the migration, and the
-full test suite (94 tests passing).
+full test suite.
 
 ## What you need
 
@@ -93,10 +93,28 @@ python scripts/validate_workbook.py --workbook data/Hinkle_Pharmacy_Synthetic_Da
 
 It also reads only. `ACCEPTED` means the workbook can be loaded; `REJECTED` lists every problem with its sheet, Excel row and column.
 
-> **Status of the import.** `scripts/import_workbook.py` was written for a different workbook layout
-> and for the earlier version of the schema, so it does not run against the current schema yet. It
-> is being rewritten in DATA-02 and DATA-03. Until then the database contains the reference data
-> only (the 7 transaction types).
+### Load the workbook into the database
+
+```bash
+python scripts/import_workbook.py --workbook data/Hinkle_Pharmacy_Synthetic_Dataset.xlsx --dry-run
+python scripts/import_workbook.py --workbook data/Hinkle_Pharmacy_Synthetic_Dataset.xlsx
+```
+
+The first command checks and plans without writing anything. The second loads (about 25 seconds for
+95,157 rows). The rules are in `docs/ETL_SPEC.md`; in short:
+
+- It **validates everything first**. One problem and nothing is loaded.
+- It loads in **one transaction**, and before committing it compares the database with the workbook
+  (row counts, the 20 foreign keys, ledger totals, the balance of every lot, stock value). If anything
+  differs, it rolls back.
+- It is **safe to repeat**: it inserts only what is missing, never deletes or updates. A second run
+  prints `NOTHING TO DO`.
+- A row that already exists **with different values** stops the load (`CONFLICT`) and shows the difference.
+- Add `--report docs/IMPORT_REPORT.md` to write the reconciliation report. The report for the current
+  workbook is already in the repository.
+
+To load again from nothing: `docker compose down -v` and the setup steps, or `alembic downgrade base`
+followed by `alembic upgrade head`.
 
 ## Changing the schema
 
@@ -145,6 +163,8 @@ schema is already in place with `alembic stamp head`.
 | `port is already allocated` or `address already in use` | Another MySQL uses that port. Set a free `MYSQL_PORT` in `.env` and run `docker compose up -d --wait` again. |
 | `'cryptography' package is required for sha256_password or caching_sha2_password` | Run `pip install cryptography`. It can appear after the server restarts, because the server forgets cached passwords. |
 | Database tests are all skipped | MySQL is not running or `.env` is wrong. Check `docker compose ps` and the values in `.env`. |
+| `RESULT: REJECTED` when importing | The workbook breaks a rule. The output lists each problem with its sheet, Excel row and column; add `--issues-csv issues.csv` for the full list. |
+| `RESULT: CONFLICT` when importing | The database already has a row with the same key and different values. The output shows both values. Nothing was loaded. |
 | `Access denied` | `MYSQL_PASSWORD` in `.env` differs from the one the server was created with. Run `docker compose down -v` and start again. |
 
 ## What is implemented
@@ -153,7 +173,8 @@ schema is already in place with `alembic stamp head`.
 - Alembic baseline migration, with downgrade, and a test that keeps it equal to `db/schema.sql`.
 - Constraint test suite (`tests/db/`) and the generated data dictionary (`docs/DATA_DICTIONARY.md`).
 - Workbook profile (`scripts/profile_workbook.py`) and workbook validator (`scripts/validate_workbook.py`).
+- Repeatable workbook import with a reconciliation report (`scripts/import_workbook.py`,
+  `docs/IMPORT_REPORT.md`). The database holds the full synthetic data set.
 
-Not yet implemented: the workbook import for the current schema (DATA-02, DATA-03), stock
-consistency routines and FEFO tests (DB-06, TEST-01), the backend services and the desktop
-application.
+Not yet implemented: stock consistency routines and FEFO tests (DB-06, TEST-01), the backend
+services and the desktop application.
