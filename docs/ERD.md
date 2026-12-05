@@ -241,6 +241,13 @@ receipt (business invariant 3). The targets are the unique keys `uq_receipt_orde
   before delete): always refuse. The ledger is append-only; a mistake is corrected by posting an
   adjustment. `REPLACE` and `INSERT ... ON DUPLICATE KEY UPDATE` are refused as well.
 
+**Receiving rules** (migration `0004`). Triggers on `ReceiptItem` and `InventoryBatch` call two stored
+procedures. `sp_check_receipt_line` locks the purchase order line and refuses a receipt beyond the
+packages ordered. `sp_check_batch_lineage` refuses a received lot whose medication, supplier, unit
+cost or received date differs from its purchase chain (opening lots are exempt). The movement trigger
+also requires a `RECEIPT` movement to equal packages received x package size, allows only one per lot,
+and allows `OPENING_BALANCE` only on opening lots, once.
+
 **Known gaps** (not drawn because the schema does not enforce them yet; see `docs/ERD_AUDIT.md`):
-over-receipt is only checked after loading (D-18), and received lots are not checked against their
-purchase chain (D-17). The ledger can no longer be changed (D-19, closed by migration `0003`).
+none from the audit are left open in the ledger and receiving rules (D-17 to D-20 are closed by
+migrations `0002` to `0004`). Reporting views (D-21 to D-23) belong to later tasks.

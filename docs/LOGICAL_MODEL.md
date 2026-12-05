@@ -230,7 +230,7 @@ erDiagram
   otherwise. It cannot disagree with the link because it is computed from it.
 - That is why `Supplier`, `Medication` and the dates are kept on the lot itself (controlled
   redundancy): an opening lot has no purchase order to derive them from. For received lots these
-  values must equal the purchase chain (the data has 0 violations; DB-04 and DB-06 will enforce it).
+  values must equal the purchase chain (the data has 0 violations, and the database now enforces it with triggers, migration `0004`).
 - A received lot (`RECEIPT`) maps one-to-one to a receipt item, so `ReceiptItemID` is unique.
 
 ### 3.2 Units
@@ -298,7 +298,7 @@ third normal form, and it will be justified as such in DOC-01.
 |---|---|---|---|---|
 | 1 | Lot balance = signed sum of ledger movements | no stock column; balance derived | yes (by design) | n/a |
 | 2 | Opening lots may lack a receipt link | `InventoryBatch.ReceiptItemID` nullable; `SourceType` derived | yes | n/a |
-| 3 | PO items belong to a PO; received items match PO lines | composite foreign keys on `ReceiptItem` | yes (tested: a mismatched item is rejected) | n/a |
+| 3 | PO items belong to a PO; received items match PO lines | composite foreign keys on `ReceiptItem`; receiving triggers (no over-receipt, lot matches its purchase chain, one `RECEIPT` of packages x package size per lot) | yes (tested) | n/a |
 | 4 | Stock movements are atomic, reject negatives, leave an audit trail | ledger is append-only | negatives: yes (trigger; also when several people post at once, because it locks the lot). Atomicity: partial. Audit: yes, the ledger is append-only (migration `0003`) | BE-05 (atomic postings) |
 | 5 | FEFO excludes expired and empty lots | rule over balances and the reference time | yes (view) | DB-06 |
 | 6 | Package units are not mixed with inventory units | `InventoryUOM`, `PackageSize`, packages vs units columns | columns exist; no database rule checks the conversion yet | DB-04 |
