@@ -6,9 +6,9 @@
 | Date | 2026-12-05 |
 | Status | Approved by the database lead. Review by the backend lead pending. |
 | Based on | `db/schema.sql` at `107fd91` (physical model v0, see `docs/ERD.md`), the workbook `Hinkle_Pharmacy_Synthetic_Dataset.xlsx`, and the discrepancy log in `docs/ERD_AUDIT.md` |
-| Supersedes | `docs/ERD.md` as the reference model. `ERD.md` keeps describing what `schema.sql` contains today until DB-03 applies this model. |
+| Physical counterpart | `docs/ERD.md`: the physical model v1.0, generated from `db/schema.sql` and verified against a clean MySQL 8.4 database. |
 
-This version of the model is **not yet implemented** in `db/schema.sql`. DB-03 and DB-04 apply it.
+This model is implemented in `db/schema.sql` (DB-03). DB-04 adds the remaining integrity rules.
 
 ## 1. Changes from the physical model v0
 
@@ -298,10 +298,10 @@ third normal form, and it will be justified as such in DOC-01.
 |---|---|---|---|---|
 | 1 | Lot balance = signed sum of ledger movements | no stock column; balance derived | yes (by design) | n/a |
 | 2 | Opening lots may lack a receipt link | `InventoryBatch.ReceiptItemID` nullable; `SourceType` derived | yes | n/a |
-| 3 | PO items belong to a PO; received items match PO lines | composite foreign keys on `ReceiptItem` | not yet | DB-03 / DB-04 |
+| 3 | PO items belong to a PO; received items match PO lines | composite foreign keys on `ReceiptItem` | yes (tested: a mismatched item is rejected) | n/a |
 | 4 | Stock movements are atomic, reject negatives, leave an audit trail | ledger is append-only | negatives: yes (trigger). Atomicity: partial. Audit: not yet | DB-06 (immutable ledger), BE-05 |
 | 5 | FEFO excludes expired and empty lots | rule over balances and the reference time | yes (view) | DB-06 |
-| 6 | Package units are not mixed with inventory units | `InventoryUOM`, `PackageSize`, packages vs units columns | not yet | DB-03 / DB-04 |
+| 6 | Package units are not mixed with inventory units | `InventoryUOM`, `PackageSize`, packages vs units columns | columns exist; no database rule checks the conversion yet | DB-04 |
 | 7 | System-suggested purchases or adjustments need explicit human approval | not a database concern in this version; application rule | no | BE-10 |
 | 8 | Scenario metadata is synthetic test data, not stock | `ScenarioMetadata` has no link to balances | yes | n/a |
 

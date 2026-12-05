@@ -6,12 +6,12 @@ audited against the synthetic workbook and the project business invariants.
 - **Source of truth for the source side:** the workbook's 11 operational/demo sheets and its
   `Data_Dictionary` sheet. Facts below come from `docs/DATA_PROFILE.md` (DATA-01) and from
   cardinality queries run on the same file.
-- **About the ERD:** the repository had **no ER diagram** when this audit started. The physical
-  ERD was created during DB-01 from `db/schema.sql` and is in `docs/ERD.md` (diagrams as Mermaid
-  text, plus images in `docs/img/`). This audit was then checked against that diagram: its 14
-  entities, every column with its type and `PK`/`FK`/`UK` marks, and its 21 relationships match
-  the DDL exactly (verified by parsing both files). The diagram shows the model **as implemented**;
-  the fixes proposed here are not drawn yet.
+- **About the ERD:** the repository had **no ER diagram** when this audit started. A physical ERD
+  was created during DB-01 from `db/schema.sql` as it was then (physical model v0), and this audit
+  was checked against it: its 14 entities, every column with its type and `PK`/`FK`/`UK` marks, and
+  its 21 relationships matched the DDL exactly (verified by parsing both files). That v0 diagram is
+  in git history (commit `cebc042`). In DB-03 the schema and `docs/ERD.md` were updated to the
+  approved model (v1.0, 20 relationships), so `docs/ERD.md` now shows the corrected design.
 - **Limit of this audit:** nothing was executed against MySQL yet; checks on the schema are by
   reading the DDL.
 - **Status values:** `SOURCE` = entity or field exists in the workbook; `INFERRED` = introduced by
@@ -38,7 +38,7 @@ audited against the synthetic workbook and the project business invariants.
 
 ## 2. Relationship cardinalities
 
-All 21 relationships of the diagram in `docs/ERD.md`, in the same order. "Observed" is the
+All 21 relationships of the v0 diagram, in the same order. "Observed" is the
 min to max number of child rows per parent in the workbook; "Schema" is what the DDL enforces.
 
 | # | Relationship (diagram label) | Observed | Schema | Verdict |
@@ -139,5 +139,5 @@ or documented, as shown in the Resolution column.
 
 ## 6. Acceptance criteria check (DB-01)
 
-- "All 14 source-aligned entities reviewed": section 1 covers the 14 entities and section 2 their 21 relationships, which match the ERD in `docs/ERD.md`.
+- "All 14 source-aligned entities reviewed": section 1 covers the 14 entities and section 2 their 21 relationships, which matched the v0 ERD.
 - "Inferred fields flagged": section 4 lists them, and each carries `INFERRED` in sections 1 and 3.
