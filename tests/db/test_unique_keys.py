@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from db_support import (
-    DUPLICATE_KEY, UNIQUE_KEYS, build, error_code, error_message, insert,
+    DUPLICATE_KEY, UNIQUE_KEYS, build, error_code, error_message, insert, received_lot_values,
 )
 
 # The two composite keys below are also covered by the primary key of their table, so
@@ -51,8 +51,8 @@ BEHAVIOR_CASES = {
     ),
     "uq_batch_receipt_item": (
         "InventoryBatch",
-        lambda refs: {"ReceiptItemID": refs["rci"]},
-        lambda refs, a: {"ReceiptItemID": a["ReceiptItemID"]},
+        lambda refs: received_lot_values(refs),
+        lambda refs, a: received_lot_values(refs),
     ),
 }
 

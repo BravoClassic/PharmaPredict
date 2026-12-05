@@ -266,6 +266,12 @@ def build(table: str, n: str, refs: dict) -> dict:
     return builders[table]()
 
 
+def received_lot_values(refs: dict) -> dict:
+    """Values that make a lot match the purchase chain of the seed receipt item (rule D-17)."""
+    return {"ReceiptItemID": refs["rci"], "MedicationID": refs["med"], "SupplierID": refs["sup"],
+            "DateReceived": date(2015, 11, 4), "UnitCost": 1.25}
+
+
 def insert(conn, table: str, row: dict) -> dict:
     """Insert ``row`` and return it, with the generated key filled in when there is one."""
     columns = ", ".join(row)

@@ -4,6 +4,7 @@ The tests build throw-away databases named pharmapredict_mig_*, so they never to
 working database. They need permission to create such databases (see docs/LOCAL_SETUP.md)
 and are skipped without it.
 """
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,11 @@ from alembic import command
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from db_support import alembic_config, split_sql_script
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "etl"))
+from etl_support import to_frames, valid_rows  # noqa: E402
+from db_support import alembic_config, split_sql_script  # noqa: E402
+from workbook_etl.load import build_rows, load  # noqa: E402
+from workbook_etl.validate import validate_and_convert  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CHARSET = "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
@@ -62,6 +67,8 @@ def snapshot(url, name: str) -> dict:
         "checks": "SELECT cc.constraint_name, cc.check_clause FROM information_schema.check_constraints cc WHERE cc.constraint_schema = :db ORDER BY cc.constraint_name",
         "indexes": f"SELECT table_name, index_name, non_unique, seq_in_index, column_name, index_type FROM information_schema.statistics WHERE table_schema = :db AND {skip} ORDER BY table_name, index_name, seq_in_index",
         "views": "SELECT table_name, view_definition FROM information_schema.views WHERE table_schema = :db ORDER BY table_name",
+        "routines": "SELECT routine_name, routine_type, routine_definition, security_type FROM information_schema.routines WHERE routine_schema = :db ORDER BY routine_name",
+        "parameters": "SELECT specific_name, ordinal_position, parameter_mode, parameter_name, dtd_identifier FROM information_schema.parameters WHERE specific_schema = :db ORDER BY specific_name, ordinal_position",
         "triggers": "SELECT trigger_name, event_manipulation, event_object_table, action_timing, action_statement FROM information_schema.triggers WHERE trigger_schema = :db ORDER BY trigger_name",
     }
     with engine.connect() as conn:
@@ -82,6 +89,8 @@ def objects_left(url, name: str) -> list:
             "AND table_name <> 'alembic_version'"), {"db": name}).scalars().all()
         rows += conn.execute(text(
             "SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema = :db"), {"db": name}).scalars().all()
+        rows += conn.execute(text(
+            "SELECT routine_name FROM information_schema.routines WHERE routine_schema = :db"), {"db": name}).scalars().all()
     engine.dispose()
     return rows
 
@@ -110,15 +119,24 @@ def test_downgrade_removes_everything_and_upgrade_restores_it(scratch):
     assert snapshot(url, FROM_ALEMBIC) == before
 
 
-def trigger_names(url, name):
+def schema_objects(url, name):
+    """(trigger names, routine names, text of the movement trigger)"""
     engine = create_engine(url)
     with engine.connect() as conn:
-        names = conn.execute(text("SELECT trigger_name FROM information_schema.triggers "
-                                  "WHERE trigger_schema = :db ORDER BY trigger_name"), {"db": name}).scalars().all()
+        triggers = conn.execute(text("SELECT trigger_name FROM information_schema.triggers "
+                                     "WHERE trigger_schema = :db ORDER BY trigger_name"), {"db": name}).scalars().all()
+        routines = conn.execute(text("SELECT routine_name FROM information_schema.routines "
+                                     "WHERE routine_schema = :db ORDER BY routine_name"), {"db": name}).scalars().all()
         body = conn.scalar(text("SELECT action_statement FROM information_schema.triggers WHERE trigger_schema = :db "
                                 "AND trigger_name = 'trg_inventory_transaction_validate'"), {"db": name})
     engine.dispose()
-    return names, body
+    return triggers, routines, body
+
+
+LEDGER = ["trg_inventory_transaction_no_delete", "trg_inventory_transaction_no_update"]
+RECEIVING = ["trg_inventory_batch_lineage_ins", "trg_inventory_batch_lineage_upd",
+             "trg_receipt_item_check_ins", "trg_receipt_item_check_upd"]
+MOVEMENT = "trg_inventory_transaction_validate"
 
 
 def test_each_migration_can_be_undone_and_redone_one_step_at_a_time(scratch):
@@ -126,18 +144,49 @@ def test_each_migration_can_be_undone_and_redone_one_step_at_a_time(scratch):
     config = alembic_config(url)
     command.upgrade(config, "head")
     complete = snapshot(url, FROM_ALEMBIC)
-    names, body = trigger_names(url, FROM_ALEMBIC)
-    assert names == ["trg_inventory_transaction_no_delete", "trg_inventory_transaction_no_update",
-                     "trg_inventory_transaction_validate"]
-    assert "FOR UPDATE" in body
+    triggers, routines, body = schema_objects(url, FROM_ALEMBIC)
+    assert triggers == sorted(RECEIVING + LEDGER + [MOVEMENT])
+    assert routines == ["sp_check_batch_lineage", "sp_check_receipt_line"]
+    assert "FOR UPDATE" in body and "RECEIPT movement" in body
+
+    command.downgrade(config, "0003")  # undoes the receiving rules
+    triggers, routines, body = schema_objects(url, FROM_ALEMBIC)
+    assert triggers == sorted(LEDGER + [MOVEMENT]) and routines == []
+    assert "FOR UPDATE" in body and "RECEIPT movement" not in body
 
     command.downgrade(config, "0002")  # undoes the append-only ledger
-    names, body = trigger_names(url, FROM_ALEMBIC)
-    assert names == ["trg_inventory_transaction_validate"] and "FOR UPDATE" in body
+    triggers, routines, body = schema_objects(url, FROM_ALEMBIC)
+    assert triggers == [MOVEMENT] and "FOR UPDATE" in body
 
     command.downgrade(config, "0001")  # undoes the locking trigger
-    names, body = trigger_names(url, FROM_ALEMBIC)
-    assert names == ["trg_inventory_transaction_validate"] and "FOR UPDATE" not in body
+    triggers, routines, body = schema_objects(url, FROM_ALEMBIC)
+    assert triggers == [MOVEMENT] and "FOR UPDATE" not in body
 
     command.upgrade(config, "head")
     assert snapshot(url, FROM_ALEMBIC) == complete
+
+
+def test_the_receiving_rules_are_not_installed_over_data_that_already_breaks_them(scratch):
+    """Over-received data in the database: the migration stops before changing anything."""
+    url = scratch[FROM_ALEMBIC]
+    config = alembic_config(url)
+    command.downgrade(config, "base")
+    command.upgrade(config, "0003")
+    _, converted = validate_and_convert(to_frames(valid_rows()))
+    engine = create_engine(url)
+    load(engine, build_rows(converted))
+    with engine.begin() as conn:  # allowed before the rules exist: 11 packages received of 10 ordered
+        conn.execute(text("UPDATE ReceiptItem SET PackagesReceived = 11 WHERE ReceiptItemID = 'RCI000001'"))
+
+    with pytest.raises(RuntimeError, match="received beyond the packages ordered"):
+        command.upgrade(config, "head")
+    triggers, routines, _ = schema_objects(url, FROM_ALEMBIC)
+    assert routines == [] and not set(RECEIVING) & set(triggers)  # nothing was installed
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE ReceiptItem SET PackagesReceived = 10 WHERE ReceiptItemID = 'RCI000001'"))
+    command.upgrade(config, "head")  # with the data corrected it installs
+    assert schema_objects(url, FROM_ALEMBIC)[1] == ["sp_check_batch_lineage", "sp_check_receipt_line"]
+    engine.dispose()

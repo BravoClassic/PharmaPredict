@@ -1,28 +1,17 @@
 """Stock rules of the ledger trigger, including several people posting at the same time.
 
-Each test gets its own database (pharmapredict_stock_test), built by the migrations and loaded with
+Uses the `stock` fixture (conftest.py): its own database, built by the migrations and loaded with
 the small valid workbook of tests/etl. Lot BAT00001 holds 70 units and lot BAT00002 holds 50.
-Needs permission to create pharmapredict_* databases.
 """
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
-from alembic import command
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "etl"))
-from etl_support import to_frames, valid_rows  # noqa: E402
 
-from db_support import alembic_config  # noqa: E402
-from workbook_etl.load import build_rows, load  # noqa: E402
-from workbook_etl.validate import validate_and_convert  # noqa: E402
-
-DB = "pharmapredict_stock_test"
 NEGATIVE = "negative batch balance"
 
 POST = text(
@@ -30,53 +19,6 @@ POST = text(
     "TransactionTimestamp, RxNumber, EmployeeID) "
     "VALUES (:id, :batch, 'DISPENSE', :qty, '2015-11-06 09:00:00', :rx, 'EMP001')"
 )
-
-
-@pytest.fixture
-def stock(engine):
-    """A database with the schema and the small workbook, and an engine for it."""
-    try:
-        with engine.begin() as conn:
-            conn.execute(text(f"DROP DATABASE IF EXISTS {DB}"))
-            conn.execute(text(f"CREATE DATABASE {DB} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"))
-    except DBAPIError:
-        pytest.skip("the database user cannot create pharmapredict_* databases")
-    url = engine.url.set(database=DB)
-    command.upgrade(alembic_config(url), "head")
-    eng = create_engine(url, pool_size=20)
-
-    @event.listens_for(eng, "connect")
-    def short_lock_wait(dbapi_connection, _record):  # a stuck test fails instead of hanging
-        cursor = dbapi_connection.cursor()
-        cursor.execute("SET SESSION innodb_lock_wait_timeout = 10")
-        cursor.close()
-
-    _, converted = validate_and_convert(to_frames(valid_rows()))
-    load(eng, build_rows(converted))
-    yield eng
-    eng.dispose()
-    with engine.begin() as conn:
-        conn.execute(text("SET SESSION lock_wait_timeout = 20"))  # fail instead of waiting for ever
-        conn.execute(text(f"DROP DATABASE IF EXISTS {DB}"))
-
-
-@pytest.fixture
-def connect(stock):
-    """Open connections for a test. Whatever happens, they are rolled back and closed afterwards,
-    so a failing test cannot leave a transaction open and block the database from being dropped."""
-    opened = []
-
-    def open_connection():
-        conn = stock.connect()
-        opened.append(conn)
-        return conn
-
-    yield open_connection
-    for conn in opened:
-        try:
-            conn.rollback()
-        finally:
-            conn.close()
 
 
 def post(conn, tx_id, batch="BAT00001", qty=-50):

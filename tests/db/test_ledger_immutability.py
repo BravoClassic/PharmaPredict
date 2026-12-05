@@ -57,19 +57,30 @@ def test_the_whole_ledger_cannot_be_deleted(conn, refs):
     assert conn.scalar(text("SELECT COUNT(*) FROM InventoryTransaction WHERE TransactionID = :i"), {"i": SEED_ID}) == 1
 
 
+def an_adjustment(conn, refs):
+    """A movement the insert rules accept, so that the delete or update rule is the one that decides."""
+    row = {**build("InventoryTransaction", "ADJ", refs), "TransactionType": "ADJUSTMENT_POS", "QuantityChange": 5}
+    insert(conn, "InventoryTransaction", row)
+    return row["TransactionID"]
+
+
 def test_replace_cannot_be_used_to_overwrite_a_movement(conn, refs):
-    rejected(conn, "REPLACE INTO InventoryTransaction (TransactionID, BatchID, TransactionType, QuantityChange, "
-                   "TransactionTimestamp, EmployeeID) VALUES (:i, :b, 'OPENING_BALANCE', 1, '2015-10-19 07:00:00', :e)",
-             i=SEED_ID, b=refs["bat"], e=refs["emp"])
-    assert quantity(conn) == 100
+    tx = an_adjustment(conn, refs)
+    err = rejected(conn, "REPLACE INTO InventoryTransaction (TransactionID, BatchID, TransactionType, QuantityChange, "
+                         "TransactionTimestamp, EmployeeID) VALUES (:i, :b, 'ADJUSTMENT_POS', 1, '2015-11-01 09:00:00', :e)",
+                   i=tx, b=refs["bat"], e=refs["emp"])
+    assert "cannot be deleted" in str(err)  # REPLACE deletes the old row first
+    assert quantity(conn, tx) == 5
 
 
 def test_insert_on_duplicate_key_update_cannot_overwrite_a_movement(conn, refs):
-    rejected(conn, "INSERT INTO InventoryTransaction (TransactionID, BatchID, TransactionType, QuantityChange, "
-                   "TransactionTimestamp, EmployeeID) VALUES (:i, :b, 'OPENING_BALANCE', 1, '2015-10-19 07:00:00', :e) "
-                   "ON DUPLICATE KEY UPDATE QuantityChange = 1",
-             i=SEED_ID, b=refs["bat"], e=refs["emp"])
-    assert quantity(conn) == 100
+    tx = an_adjustment(conn, refs)
+    err = rejected(conn, "INSERT INTO InventoryTransaction (TransactionID, BatchID, TransactionType, QuantityChange, "
+                         "TransactionTimestamp, EmployeeID) VALUES (:i, :b, 'ADJUSTMENT_POS', 1, '2015-11-01 09:00:00', :e) "
+                         "ON DUPLICATE KEY UPDATE QuantityChange = 1",
+                   i=tx, b=refs["bat"], e=refs["emp"])
+    assert "cannot be changed" in str(err)
+    assert quantity(conn, tx) == 5
 
 
 def test_a_statement_that_matches_no_movement_does_nothing(conn, refs):

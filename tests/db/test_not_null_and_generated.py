@@ -5,7 +5,7 @@ from sqlalchemy.exc import DBAPIError
 
 from db_support import (
     GENERATED_NOT_WRITABLE, NULL_NOT_ALLOWED, OPTIONAL_COLUMNS, TABLES, build, error_code,
-    insert,
+    insert, received_lot_values,
 )
 
 
@@ -82,9 +82,7 @@ def test_source_type_is_opening_without_receipt_item(conn, refs):
 
 
 def test_source_type_is_receipt_with_receipt_item(conn, refs):
-    row = insert(conn, "InventoryBatch", {
-        **build("InventoryBatch", "G4", refs), "ReceiptItemID": refs["rci"],
-    })
+    row = insert(conn, "InventoryBatch", {**build("InventoryBatch", "G4", refs), **received_lot_values(refs)})
     value = conn.scalar(
         text("SELECT SourceType FROM InventoryBatch WHERE BatchID = :id"), {"id": row["BatchID"]}
     )
