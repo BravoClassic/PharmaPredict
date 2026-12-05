@@ -108,3 +108,36 @@ def test_downgrade_removes_everything_and_upgrade_restores_it(scratch):
 
     command.upgrade(config, "head")
     assert snapshot(url, FROM_ALEMBIC) == before
+
+
+def trigger_names(url, name):
+    engine = create_engine(url)
+    with engine.connect() as conn:
+        names = conn.execute(text("SELECT trigger_name FROM information_schema.triggers "
+                                  "WHERE trigger_schema = :db ORDER BY trigger_name"), {"db": name}).scalars().all()
+        body = conn.scalar(text("SELECT action_statement FROM information_schema.triggers WHERE trigger_schema = :db "
+                                "AND trigger_name = 'trg_inventory_transaction_validate'"), {"db": name})
+    engine.dispose()
+    return names, body
+
+
+def test_each_migration_can_be_undone_and_redone_one_step_at_a_time(scratch):
+    url = scratch[FROM_ALEMBIC]
+    config = alembic_config(url)
+    command.upgrade(config, "head")
+    complete = snapshot(url, FROM_ALEMBIC)
+    names, body = trigger_names(url, FROM_ALEMBIC)
+    assert names == ["trg_inventory_transaction_no_delete", "trg_inventory_transaction_no_update",
+                     "trg_inventory_transaction_validate"]
+    assert "FOR UPDATE" in body
+
+    command.downgrade(config, "0002")  # undoes the append-only ledger
+    names, body = trigger_names(url, FROM_ALEMBIC)
+    assert names == ["trg_inventory_transaction_validate"] and "FOR UPDATE" in body
+
+    command.downgrade(config, "0001")  # undoes the locking trigger
+    names, body = trigger_names(url, FROM_ALEMBIC)
+    assert names == ["trg_inventory_transaction_validate"] and "FOR UPDATE" not in body
+
+    command.upgrade(config, "head")
+    assert snapshot(url, FROM_ALEMBIC) == complete
