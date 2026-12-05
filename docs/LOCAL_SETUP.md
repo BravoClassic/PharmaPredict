@@ -1,12 +1,15 @@
-# Local database setup
+# Local setup
 
-This branch implements the first runnable PharmaPredict foundation: the MySQL physical schema, source-aligned views/constraints, and a deterministic loader for the audited v1.2 workbook.
+How to get a working PharmaPredict database on your machine, starting from nothing. The steps
+below were run end to end on a clean machine state: a fresh MySQL server, the migration, and the
+full test suite (94 tests passing).
 
-## Prerequisites
+## What you need
 
-- MySQL 8+
-- Python 3.11+
-- PharmaPredict v1.2 synthetic workbook
+- **Docker Desktop** (recommended). It runs MySQL for you. If you already run your own MySQL,
+  see [Using your own MySQL server](#using-your-own-mysql-server).
+- **Python 3.11 or newer**.
+- The synthetic workbook is only needed for the data profile and the import (see step 7).
 
 ## 1. Create a virtual environment
 
@@ -16,85 +19,133 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## 2. Configure MySQL
-
-Copy the example environment file:
+## 2. Configure the connection
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` with your local MySQL credentials.
+Edit `.env` and replace both `REPLACE_ME` values with passwords of your choice:
 
-The application user needs permission to create/use the `pharmapredict` database during development. For a stricter setup, an administrator can execute the schema first and grant the application account only the permissions it needs.
+| Variable | Meaning |
+|---|---|
+| `MYSQL_PASSWORD` | Password of the application user (`MYSQL_USERNAME`). |
+| `MYSQL_ROOT_PASSWORD` | Administrator password. Only `docker-compose.yml` uses it, to create the server. |
+| `MYSQL_PORT` | Port on your machine. Use `3307` or another free port if `3306` is taken (for example by a MySQL installed on your computer). |
 
-## 3. Create the physical schema
+`.env` is ignored by Git. Never commit it.
 
-```bash
-mysql -u root -p < db/schema.sql
-```
-
-The schema intentionally derives these values rather than storing duplicate fields:
-
-- batch quantity on hand
-- current inventory value
-- purchase-order receipt status
-- units currently on order
-
-It also keeps opening inventory as the explicit exception to receipt lineage.
-
-## 4. Place the approved workbook
-
-Copy the audited workbook to:
-
-```text
-data/PharmaPredict_v1_2_Business_Realistic_Dataset.xlsx
-```
-
-The workbook is synthetic project data, not live Hinkle Pharmacy production data.
-
-## 5. Import and reconcile
+## 3. Start MySQL
 
 ```bash
-python scripts/import_workbook.py \
-  --workbook data/PharmaPredict_v1_2_Business_Realistic_Dataset.xlsx
+docker compose up -d --wait
 ```
 
-The importer:
+The first run creates the `pharmapredict` database and the application user, and starts the
+server with `--log-bin-trust-function-creators=1`. That option is required: without it MySQL 8
+does not let a non-administrator user create the stock-movement trigger (error 1419).
 
-1. clears previously imported operational rows;
-2. normalizes manufacturer names into `Manufacturer`;
-3. moves pharmacy-specific reorder settings into `PharmacyMedication`;
-4. loads parent tables before child tables;
-5. converts workbook dates into database dates/timestamps;
-6. omits source fields that are intentionally derived in the physical model;
-7. loads inventory movements chronologically;
-8. runs reconciliation checks for negative stock, post-expiry dispensing and receipt overages.
-
-## 6. Run SQL smoke checks
+## 4. Create the schema
 
 ```bash
-mysql -u pharmapredict_user -p pharmapredict < db/smoke_checks.sql
+alembic upgrade head
+alembic current
 ```
 
-The first five result counts should all be zero.
+`alembic current` must print `0001 (head)`. The migration creates the 14 tables, their keys and
+constraints, the 8 views, the stock-movement trigger and the 7 transaction types.
 
-## Current implementation boundary
+## 5. Check that everything works
 
-Implemented on this foundation branch:
+```bash
+python -m pytest
+```
 
-- MySQL physical schema
-- PK/FK/unique/check constraints
-- signed inventory ledger
-- batch balance, valuation, FEFO, expiry, PO status, outstanding-order and low-stock views
-- stock mutation validation trigger
-- deterministic v1.2 workbook importer
-- reconciliation SQL
+All tests should pass. The database tests in `tests/db/` build throw-away databases named
+`pharmapredict_mig_*` and leave your data untouched. If MySQL is not reachable, they are skipped
+instead of failing.
 
-Not yet implemented:
+## 6. Day-to-day use
 
-- SQLAlchemy domain/repository layer
-- atomic application services for receipt/dispense/adjustment
-- PySide6 screens
-- application-level approval workflow
-- automated pytest integration suite
+```bash
+docker compose up -d --wait     # start the database
+docker compose down             # stop it; the data is kept
+docker compose down -v          # stop it and delete all data (clean start)
+```
+
+To rebuild the schema from zero: `docker compose down -v`, then steps 3 and 4 again.
+
+## 7. The workbook
+
+Copy the workbook into `data/`. Git ignores everything there except `.gitkeep`.
+
+```bash
+python scripts/profile_workbook.py --workbook data/Hinkle_Pharmacy_Synthetic_Dataset.xlsx
+```
+
+This reads the workbook and writes `docs/DATA_PROFILE.md`. It does not touch the database.
+
+> **Status of the import.** `scripts/import_workbook.py` was written for a different workbook layout
+> and for the earlier version of the schema, so it does not run against the current schema yet. It
+> is being rewritten in DATA-02 and DATA-03. Until then the database contains the reference data
+> only (the 7 transaction types).
+
+## Changing the schema
+
+Migrations are immutable once shared. Never edit `db/migrations/versions/0001_baseline_schema.py`.
+
+1. `alembic revision -m "short description"` creates a new file in `db/migrations/versions/`.
+2. Write the change with `op.get_bind().exec_driver_sql("...")` (one statement per call, so no
+   `DELIMITER` is needed), and the reverse in `downgrade()`.
+3. Update `db/schema.sql` so it equals the result of all migrations. The test
+   `tests/db/test_migrations.py` fails if they differ.
+4. Add `COMMENT` clauses to any new table or column, then regenerate the documents:
+   `python scripts/generate_data_dictionary.py`.
+5. Run `python -m pytest`.
+
+## Using your own MySQL server
+
+You need MySQL 8.4 (8.0.19 or newer works for the schema), with the settings of `.env`.
+
+1. Create the database and the application user, with all privileges on that database:
+
+   ```sql
+   CREATE DATABASE pharmapredict CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+   CREATE USER 'pharmapredict_user'@'%' IDENTIFIED BY '<password>';
+   GRANT ALL PRIVILEGES ON pharmapredict.* TO 'pharmapredict_user'@'%';
+   ```
+
+2. Allow the trigger to be created. Either start the server with
+   `--log-bin-trust-function-creators=1`, run `SET GLOBAL log_bin_trust_function_creators = 1;`
+   (it is lost on restart), or run the migration as an administrator.
+3. Optional, for the migration tests:
+   ``GRANT ALL PRIVILEGES ON `pharmapredict\_%`.* TO 'pharmapredict_user'@'%';``
+   Without it those two tests are skipped.
+4. Run steps 4 and 5 above.
+
+If you loaded `db/schema.sql` by hand instead of running the migration, tell Alembic that the
+schema is already in place with `alembic stamp head`.
+
+`db/schema.sql` is the readable reference for the whole schema. It can also be loaded directly with
+`mysql -u root -p < db/schema.sql`, but the migration is the supported way.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `You do not have the SUPER privilege and binary logging is enabled` (error 1419) | The server was not started with `--log-bin-trust-function-creators=1`. Use `docker compose`, or see step 2 above. |
+| `port is already allocated` or `address already in use` | Another MySQL uses that port. Set a free `MYSQL_PORT` in `.env` and run `docker compose up -d --wait` again. |
+| `'cryptography' package is required for sha256_password or caching_sha2_password` | Run `pip install cryptography`. It can appear after the server restarts, because the server forgets cached passwords. |
+| Database tests are all skipped | MySQL is not running or `.env` is wrong. Check `docker compose ps` and the values in `.env`. |
+| `Access denied` | `MYSQL_PASSWORD` in `.env` differs from the one the server was created with. Run `docker compose down -v` and start again. |
+
+## What is implemented
+
+- MySQL schema (logical model v1.0): tables, keys, constraints, views, trigger and table comments.
+- Alembic baseline migration, with downgrade, and a test that keeps it equal to `db/schema.sql`.
+- Constraint test suite (`tests/db/`) and the generated data dictionary (`docs/DATA_DICTIONARY.md`).
+- Workbook profile (`scripts/profile_workbook.py`).
+
+Not yet implemented: the workbook import for the current schema (DATA-02, DATA-03), stock
+consistency routines and FEFO tests (DB-06, TEST-01), the backend services and the desktop
+application.

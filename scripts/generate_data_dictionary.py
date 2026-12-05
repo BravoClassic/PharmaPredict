@@ -29,6 +29,9 @@ from app.db import make_engine  # noqa: E402
 
 OUTPUT = Path("docs/DATA_DICTIONARY.md")
 
+# Tables created by tooling (Alembic's version table) are not part of the model.
+SKIP = "table_name NOT IN ('alembic_version')"
+
 CHECK_DESCRIPTIONS = {
     "ck_medication_package_size": "A package holds at least one inventory unit.",
     "ck_medication_uom": "The inventory unit is one of TABLET, CAPSULE, PEN, TUBE, INHALER, NEBULE, BOTTLE (case-sensitive).",
@@ -91,24 +94,24 @@ def load_metadata(conn) -> dict:
     meta = {}
     meta["tables"] = rows_of(conn, f"""
         SELECT table_name AS name, table_comment AS comment FROM information_schema.tables
-        WHERE {schema} AND table_type = 'BASE TABLE' ORDER BY table_name""")
+        WHERE {schema} AND table_type = 'BASE TABLE' AND {SKIP} ORDER BY table_name""")
     meta["columns"] = rows_of(conn, f"""
         SELECT c.table_name AS t, c.column_name AS name, c.column_type AS typ,
                c.is_nullable AS nullable, c.column_default AS dflt, c.extra AS extra,
                c.generation_expression AS gen, c.column_comment AS comment
         FROM information_schema.columns c
-        WHERE c.{schema} ORDER BY c.table_name, c.ordinal_position""")
+        WHERE c.{schema} AND c.{SKIP} ORDER BY c.table_name, c.ordinal_position""")
     meta["constraints"] = rows_of(conn, f"""
         SELECT constraint_name AS name, table_name AS t, constraint_type AS kind
-        FROM information_schema.table_constraints WHERE constraint_schema = DATABASE()""")
+        FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND {SKIP}""")
     meta["key_usage"] = rows_of(conn, f"""
         SELECT constraint_name AS name, table_name AS t, column_name AS c,
                referenced_table_name AS rt, referenced_column_name AS rc
-        FROM information_schema.key_column_usage WHERE {schema}
+        FROM information_schema.key_column_usage WHERE {schema} AND {SKIP}
         ORDER BY table_name, constraint_name, ordinal_position""")
     meta["fk_rules"] = rows_of(conn, f"""
         SELECT constraint_name AS name, update_rule AS on_update, delete_rule AS on_delete
-        FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE()""")
+        FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE() AND {SKIP}""")
     meta["checks"] = rows_of(conn, f"""
         SELECT cc.constraint_name AS name, tc.table_name AS t, cc.check_clause AS clause
         FROM information_schema.check_constraints cc
@@ -117,7 +120,7 @@ def load_metadata(conn) -> dict:
         WHERE cc.constraint_schema = DATABASE() ORDER BY tc.table_name, cc.constraint_name""")
     meta["indexes"] = rows_of(conn, f"""
         SELECT table_name AS t, index_name AS name, non_unique AS non_unique, column_name AS c
-        FROM information_schema.statistics WHERE {schema}
+        FROM information_schema.statistics WHERE {schema} AND {SKIP}
         ORDER BY table_name, index_name, seq_in_index""")
     meta["views"] = rows_of(conn, f"SELECT table_name AS name FROM information_schema.views WHERE {schema} ORDER BY table_name")
     meta["triggers"] = rows_of(conn, f"""
