@@ -1,7 +1,7 @@
 # Entity-relationship diagram: current physical schema
 
 Source: `db/schema.sql` at commit `107fd91` (14 tables). This is the model **as implemented today**,
-before the changes proposed in `docs/ERD_AUDIT.md`. The versioned logical ERD (DB-02) will supersede it.
+before the changes proposed in `docs/ERD_AUDIT.md`. The versioned logical ERD, `docs/LOGICAL_MODEL.md` (DB-02), is the reference model from now on; this file keeps describing what `schema.sql` contains until DB-03 applies it.
 
 The diagrams are Mermaid text. They render on GitHub and in the VS Code Markdown preview.
 
