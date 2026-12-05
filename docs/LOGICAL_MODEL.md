@@ -299,7 +299,7 @@ third normal form, and it will be justified as such in DOC-01.
 | 1 | Lot balance = signed sum of ledger movements | no stock column; balance derived | yes (by design) | n/a |
 | 2 | Opening lots may lack a receipt link | `InventoryBatch.ReceiptItemID` nullable; `SourceType` derived | yes | n/a |
 | 3 | PO items belong to a PO; received items match PO lines | composite foreign keys on `ReceiptItem` | yes (tested: a mismatched item is rejected) | n/a |
-| 4 | Stock movements are atomic, reject negatives, leave an audit trail | ledger is append-only | negatives: yes (trigger). Atomicity: partial. Audit: not yet | DB-06 (immutable ledger), BE-05 |
+| 4 | Stock movements are atomic, reject negatives, leave an audit trail | ledger is append-only | negatives: yes (trigger; also when several people post at once, because it locks the lot). Atomicity: partial. Audit: not yet | DB-06 (immutable ledger), BE-05 |
 | 5 | FEFO excludes expired and empty lots | rule over balances and the reference time | yes (view) | DB-06 |
 | 6 | Package units are not mixed with inventory units | `InventoryUOM`, `PackageSize`, packages vs units columns | columns exist; no database rule checks the conversion yet | DB-04 |
 | 7 | System-suggested purchases or adjustments need explicit human approval | not a database concern in this version; application rule | no | BE-10 |

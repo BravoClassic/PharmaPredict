@@ -23,8 +23,8 @@ These do not touch any file under `app/` or `tests/` today. They are listed so f
 | 2 | `Medication` gains `InventoryUOM` and `PackageDescription` [D-02]. | Quantities in the ledger are in the medication's inventory unit. Show the unit next to quantities in the UI and services. `app/models.py` can map the two columns when needed. |
 | 3 | `PharmacyMedication.LeadTimeDays` is removed; `Supplier` gains `SupplierType` and `StandardLeadTimeDays` [D-03, D-04]. | `vw_inventory_summary` stops returning `LeadTimeDays`. `InventoryRepository.inventory_summary` selects explicit columns and does not read it, so it keeps working. Lead time now comes from the supplier. |
 | 4 | `Receipt.ReceiptDate` (`DATE`) becomes `ReceiptTimestamp` (`DATETIME`) [D-06]. | Not referenced in `app/` or `tests/`. Receipt posting (BE-05 / BE-07) should write a full timestamp. |
-
 | 5 | `ReceiptItem` gains `PurchaseOrderID`, with composite foreign keys to both its receipt and its PO line [D-16]. | The database then rejects a received item whose PO line belongs to a different order than its receipt. No file under `app/` or `tests/` inserts into `ReceiptItem` today; only `scripts/import_workbook.py` does. Future receipt posting (BE-05 / BE-07) must supply the PO for each item; the value is the receipt's own purchase order. |
+| 6 | The stock-movement trigger now **locks the lot** it is checking (`InventoryBatch` row `FOR UPDATE`, then a locking read of its ledger), migration `0002`. | Before, two movements posted at the same moment could both see the old balance and drive a lot negative (tested: balance 70, two dispenses of 50, final balance -30). Now the second one waits for the first and is rejected with `Inventory movement would create a negative batch balance`. `app/repositories.py` already uses `FOR UPDATE` on the lot, which is compatible. Things to know: keep posting transactions short, because a movement on a lot waits while another transaction on that lot is open; lock waits end with MySQL error 1205 after 50 seconds and deadlocks with 1213, so the service should retry on both; always take lot locks in the same order (FEFO order) when one dispense spans several lots. A full workbook import takes about 41 s instead of 23 s because of the locking reads. |
 
 ## Items that will follow once the decisions are closed
 
@@ -32,5 +32,6 @@ These do not touch any file under `app/` or `tests/` today. They are listed so f
   `vw_po_line_status`; `vw_low_stock` will change to use non-expired stock plus outstanding orders.
   Both are used by `db/smoke_checks.sql`, and `vw_po_status` by `scripts/import_workbook.py`.
   Backend code does not read either view today.
-- **Importer** [D-09]: `scripts/import_workbook.py` expects a different workbook layout from the file
-  in `data/` and will be reworked in DATA-02 / DATA-03.
+- **Importer** [D-09]: `scripts/import_workbook.py` was rewritten in DATA-03 for the workbook in
+  `data/` and the current schema (see `docs/ETL_SPEC.md` and `docs/LOCAL_SETUP.md`). It replaces the
+  earlier script, which no longer exists.
