@@ -12,81 +12,81 @@ USE pharmapredict;
 SET NAMES utf8mb4;
 
 CREATE TABLE Manufacturer (
-  ManufacturerID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  ManufacturerName VARCHAR(120) NOT NULL,
+  ManufacturerID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY COMMENT 'Surrogate key. [inferred]',
+  ManufacturerName VARCHAR(120) NOT NULL COMMENT 'Manufacturer name. Source: Medication.Manufacturer (distinct values).',
   CONSTRAINT uq_manufacturer_name UNIQUE (ManufacturerName)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Drug manufacturers. [inferred] Normalized from the text column Medication.Manufacturer; not a sheet in the workbook.';
 
 CREATE TABLE Medication (
-  MedicationID VARCHAR(10) PRIMARY KEY,
-  NDCNumber VARCHAR(20) NOT NULL,
-  GenericName VARCHAR(100) NOT NULL,
-  Strength VARCHAR(40) NOT NULL,
-  DosageForm VARCHAR(40) NOT NULL,
+  MedicationID VARCHAR(10) PRIMARY KEY COMMENT 'Medication identifier. Source: Medication.Medication_ID.',
+  NDCNumber VARCHAR(20) NOT NULL COMMENT 'National Drug Code (synthetic placeholder in the fixture). Unique. Source: Medication.NDC_Number.',
+  GenericName VARCHAR(100) NOT NULL COMMENT 'Generic drug name. Source: Medication.Generic_Name.',
+  Strength VARCHAR(40) NOT NULL COMMENT 'Strength or concentration. Source: Medication.Strength.',
+  DosageForm VARCHAR(40) NOT NULL COMMENT 'Dosage form, for example Tablet or Capsule. Source: Medication.Dosage_Form.',
   -- Derived: GenericName followed by Strength (max 100 + 1 + 40 characters).
-  DisplayName VARCHAR(141) GENERATED ALWAYS AS (CONCAT(GenericName, ' ', Strength)) STORED,
-  ManufacturerID INT UNSIGNED NOT NULL,
+  DisplayName VARCHAR(141) GENERATED ALWAYS AS (CONCAT(GenericName, ' ', Strength)) STORED COMMENT '[derived] GenericName followed by a space and Strength. Not stored in the workbook.',
+  ManufacturerID INT UNSIGNED NOT NULL COMMENT 'Manufacturer of the drug. Resolved from Medication.Manufacturer.',
   -- Unit of every stock quantity of this drug (tablet, capsule, pen, ...).
-  InventoryUOM VARCHAR(10) NOT NULL,
+  InventoryUOM VARCHAR(10) NOT NULL COMMENT 'Unit of measure of every stock quantity of this drug (TABLET, CAPSULE, PEN, TUBE, INHALER, NEBULE, BOTTLE). Source: Medication.Inventory_UOM.',
   -- Inventory units per purchasable package.
-  PackageSize INT UNSIGNED NOT NULL,
-  PackageDescription VARCHAR(60) NOT NULL,
+  PackageSize INT UNSIGNED NOT NULL COMMENT 'Inventory units per purchasable package. Source: Medication.Package_Size.',
+  PackageDescription VARCHAR(60) NOT NULL COMMENT 'Human-readable package description, for example Bottle of 500 capsules. Source: Medication.Package_Description.',
   CONSTRAINT uq_medication_ndc UNIQUE (NDCNumber),
   CONSTRAINT ck_medication_package_size CHECK (PackageSize > 0),
   CONSTRAINT fk_medication_manufacturer
     FOREIGN KEY (ManufacturerID) REFERENCES Manufacturer(ManufacturerID)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Drug catalog, one row per medication. Source: sheet Medication.';
 
 CREATE TABLE Pharmacy (
-  PharmacyID VARCHAR(10) PRIMARY KEY,
-  PharmacyName VARCHAR(140) NOT NULL,
-  PharmacyType VARCHAR(60),
-  City VARCHAR(80),
-  State CHAR(2),
-  ZIPCode VARCHAR(10)
-) ENGINE=InnoDB;
+  PharmacyID VARCHAR(10) PRIMARY KEY COMMENT 'Pharmacy identifier. Source: Pharmacy_Location.Location_ID.',
+  PharmacyName VARCHAR(140) NOT NULL COMMENT 'Pharmacy name. Source: Pharmacy_Location.Location_Name.',
+  PharmacyType VARCHAR(60) COMMENT 'Kind of pharmacy, for example Retail Pharmacy. Source: Pharmacy_Location.Location_Type.',
+  City VARCHAR(80) COMMENT 'City. Source: Pharmacy_Location.City.',
+  State CHAR(2) COMMENT 'Two-letter state code. Source: Pharmacy_Location.State.',
+  ZIPCode VARCHAR(10) COMMENT 'ZIP code stored as text. Source: Pharmacy_Location.ZIP_Code.'
+) ENGINE=InnoDB COMMENT='Pharmacy locations. The workbook has a single site. Source: sheet Pharmacy_Location.';
 
 CREATE TABLE PharmacyMedication (
-  PharmacyID VARCHAR(10) NOT NULL,
-  MedicationID VARCHAR(10) NOT NULL,
-  ReorderPoint INT UNSIGNED NOT NULL DEFAULT 0,
-  TargetDaysOnHand INT UNSIGNED NOT NULL,
+  PharmacyID VARCHAR(10) NOT NULL COMMENT 'Pharmacy the policy applies to. [inferred] The source has one site (LOC001).',
+  MedicationID VARCHAR(10) NOT NULL COMMENT 'Medication the policy applies to.',
+  ReorderPoint INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Units; reorder when on hand plus valid on-order is at or below this value. Source: Medication.Reorder_Point.',
+  TargetDaysOnHand INT UNSIGNED NOT NULL COMMENT 'Order-up-to level in days of usage. Source: Medication.Target_Days_On_Hand.',
   PRIMARY KEY (PharmacyID, MedicationID),
   CONSTRAINT ck_pm_target_days CHECK (TargetDaysOnHand > 0),
   CONSTRAINT fk_pm_pharmacy
     FOREIGN KEY (PharmacyID) REFERENCES Pharmacy(PharmacyID),
   CONSTRAINT fk_pm_medication
     FOREIGN KEY (MedicationID) REFERENCES Medication(MedicationID)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Per-pharmacy stocking policy for each medication. [inferred] Split out of the Medication sheet, which holds a single policy because there is one site.';
 
 CREATE TABLE Supplier (
-  SupplierID VARCHAR(10) PRIMARY KEY,
-  SupplierName VARCHAR(140) NOT NULL,
-  ContactName VARCHAR(120),
-  Phone VARCHAR(30),
-  Email VARCHAR(160),
-  City VARCHAR(80),
-  State CHAR(2),
-  SupplierType VARCHAR(30) NOT NULL,
+  SupplierID VARCHAR(10) PRIMARY KEY COMMENT 'Supplier identifier. Source: Supplier.Supplier_ID.',
+  SupplierName VARCHAR(140) NOT NULL COMMENT 'Supplier name. Source: Supplier.Supplier_Name.',
+  ContactName VARCHAR(120) COMMENT 'Contact person. Source: Supplier.Contact_Name.',
+  Phone VARCHAR(30) COMMENT 'Contact phone. Source: Supplier.Phone.',
+  Email VARCHAR(160) COMMENT 'Contact email. Source: Supplier.Email.',
+  City VARCHAR(80) COMMENT 'City. Source: Supplier.City.',
+  State CHAR(2) COMMENT 'Two-letter state code. Source: Supplier.State.',
+  SupplierType VARCHAR(30) NOT NULL COMMENT 'PRIMARY WHOLESALER or SECONDARY. Source: Supplier.Supplier_Type.',
   -- Quoted lead time in business days.
-  StandardLeadTimeDays INT UNSIGNED NOT NULL,
+  StandardLeadTimeDays INT UNSIGNED NOT NULL COMMENT 'Quoted lead time in business days (Monday to Saturday). Source: Supplier.Standard_Lead_Time_Days.',
   CONSTRAINT ck_supplier_lead_days CHECK (StandardLeadTimeDays > 0)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Suppliers. Source: sheet Supplier.';
 
 CREATE TABLE Employee (
-  EmployeeID VARCHAR(10) PRIMARY KEY,
-  FirstName VARCHAR(80) NOT NULL,
-  LastName VARCHAR(80) NOT NULL,
-  Role VARCHAR(80) NOT NULL
-) ENGINE=InnoDB;
+  EmployeeID VARCHAR(10) PRIMARY KEY COMMENT 'Employee identifier. Source: Employee.Employee_ID.',
+  FirstName VARCHAR(80) NOT NULL COMMENT 'First name. Source: Employee.First_Name.',
+  LastName VARCHAR(80) NOT NULL COMMENT 'Last name or initial. Source: Employee.Last_Name.',
+  Role VARCHAR(80) NOT NULL COMMENT 'Job role. Source: Employee.Role.'
+) ENGINE=InnoDB COMMENT='Staff members who order, receive and move stock. Source: sheet Employee.';
 
 CREATE TABLE PurchaseOrder (
-  PurchaseOrderID VARCHAR(12) PRIMARY KEY,
-  SupplierID VARCHAR(10) NOT NULL,
-  PharmacyID VARCHAR(10) NOT NULL,
-  OrderedByEmployeeID VARCHAR(10) NOT NULL,
-  OrderDate DATE NOT NULL,
-  ExpectedDate DATE,
+  PurchaseOrderID VARCHAR(12) PRIMARY KEY COMMENT 'Purchase order identifier. Source: Purchase_Order.Purchase_Order_ID.',
+  SupplierID VARCHAR(10) NOT NULL COMMENT 'Supplier the order is placed with. Source: Purchase_Order.Supplier_ID.',
+  PharmacyID VARCHAR(10) NOT NULL COMMENT 'Ordering pharmacy. [inferred] Not in the source; every order belongs to the single site.',
+  OrderedByEmployeeID VARCHAR(10) NOT NULL COMMENT 'Employee who placed the order. Source: Purchase_Order.Ordered_By_Employee_ID.',
+  OrderDate DATE NOT NULL COMMENT 'Date the order was placed (close of business). Source: Purchase_Order.Order_Date.',
+  ExpectedDate DATE COMMENT 'Order date plus the supplier lead time in business days. Source: Purchase_Order.Expected_Date.',
   CONSTRAINT ck_po_expected_date
     CHECK (ExpectedDate IS NULL OR ExpectedDate >= OrderDate),
   CONSTRAINT fk_po_supplier
@@ -95,18 +95,18 @@ CREATE TABLE PurchaseOrder (
     FOREIGN KEY (PharmacyID) REFERENCES Pharmacy(PharmacyID),
   CONSTRAINT fk_po_employee
     FOREIGN KEY (OrderedByEmployeeID) REFERENCES Employee(EmployeeID)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Purchase orders, one per supplier per day. Status is derived from receipts, not stored. Source: sheet Purchase_Order.';
 
 CREATE TABLE PurchaseOrderItem (
-  POItemID VARCHAR(14) PRIMARY KEY,
-  PurchaseOrderID VARCHAR(12) NOT NULL,
-  LineNumber INT UNSIGNED NOT NULL,
-  MedicationID VARCHAR(10) NOT NULL,
+  POItemID VARCHAR(14) PRIMARY KEY COMMENT 'Order line identifier. Source: Purchase_Order_Item.PO_Item_ID.',
+  PurchaseOrderID VARCHAR(12) NOT NULL COMMENT 'Order the line belongs to. Source: Purchase_Order_Item.Purchase_Order_ID.',
+  LineNumber INT UNSIGNED NOT NULL COMMENT 'Line number within the order; unique per order. Source: Purchase_Order_Item.Line_Number.',
+  MedicationID VARCHAR(10) NOT NULL COMMENT 'Medication ordered; appears once per order. Source: Purchase_Order_Item.Medication_ID.',
   -- Quantities are in packages; PackageSize is a snapshot taken at order time.
-  PackagesOrdered INT UNSIGNED NOT NULL,
-  PackageSize INT UNSIGNED NOT NULL,
+  PackagesOrdered INT UNSIGNED NOT NULL COMMENT 'Whole packages ordered. Source: Purchase_Order_Item.Packages_Ordered.',
+  PackageSize INT UNSIGNED NOT NULL COMMENT 'Snapshot of the medication package size at order time (deliberate; package sizes can change). Source: Purchase_Order_Item.Package_Size.',
   -- Price per inventory unit.
-  UnitCost DECIMAL(12,4) NOT NULL,
+  UnitCost DECIMAL(12,4) NOT NULL COMMENT 'Price per inventory unit, not per package. Source: Purchase_Order_Item.Unit_Cost.',
   CONSTRAINT uq_po_line UNIQUE (PurchaseOrderID, LineNumber),
   CONSTRAINT uq_po_medication UNIQUE (PurchaseOrderID, MedicationID),
   -- Target of the composite foreign key from ReceiptItem.
@@ -118,30 +118,30 @@ CREATE TABLE PurchaseOrderItem (
     FOREIGN KEY (PurchaseOrderID) REFERENCES PurchaseOrder(PurchaseOrderID),
   CONSTRAINT fk_poi_medication
     FOREIGN KEY (MedicationID) REFERENCES Medication(MedicationID)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Order lines. Quantities are in packages. Source: sheet Purchase_Order_Item.';
 
 CREATE TABLE Receipt (
-  ReceiptID VARCHAR(12) PRIMARY KEY,
-  PurchaseOrderID VARCHAR(12) NOT NULL,
-  ReceiptTimestamp DATETIME NOT NULL,
-  ReceivedByEmployeeID VARCHAR(10) NOT NULL,
+  ReceiptID VARCHAR(12) PRIMARY KEY COMMENT 'Receipt identifier. Source: Receipt.Receipt_ID.',
+  PurchaseOrderID VARCHAR(12) NOT NULL COMMENT 'Order that was delivered. Source: Receipt.Purchase_Order_ID.',
+  ReceiptTimestamp DATETIME NOT NULL COMMENT 'Delivery date and time. Source: Receipt.Receipt_Timestamp.',
+  ReceivedByEmployeeID VARCHAR(10) NOT NULL COMMENT 'Employee who received the delivery. Source: Receipt.Received_By_Employee_ID.',
   -- Target of the composite foreign key from ReceiptItem.
   CONSTRAINT uq_receipt_order UNIQUE (ReceiptID, PurchaseOrderID),
   CONSTRAINT fk_receipt_order
     FOREIGN KEY (PurchaseOrderID) REFERENCES PurchaseOrder(PurchaseOrderID),
   CONSTRAINT fk_receipt_employee
     FOREIGN KEY (ReceivedByEmployeeID) REFERENCES Employee(EmployeeID)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Deliveries of purchase orders. One order can have several receipts. Source: sheet Receipt.';
 
 -- PurchaseOrderID repeats a fact that follows from the receipt. It is kept on purpose
 -- (controlled redundancy): the two composite foreign keys guarantee that a received item
 -- belongs to the same purchase order as both its receipt and its order line.
 CREATE TABLE ReceiptItem (
-  ReceiptItemID VARCHAR(14) PRIMARY KEY,
-  ReceiptID VARCHAR(12) NOT NULL,
-  POItemID VARCHAR(14) NOT NULL,
-  PurchaseOrderID VARCHAR(12) NOT NULL,
-  PackagesReceived INT UNSIGNED NOT NULL,
+  ReceiptItemID VARCHAR(14) PRIMARY KEY COMMENT 'Received line identifier. Source: Receipt_Item.Receipt_Item_ID.',
+  ReceiptID VARCHAR(12) NOT NULL COMMENT 'Receipt the line belongs to. Source: Receipt_Item.Receipt_ID.',
+  POItemID VARCHAR(14) NOT NULL COMMENT 'Order line that was received. Source: Receipt_Item.PO_Item_ID.',
+  PurchaseOrderID VARCHAR(12) NOT NULL COMMENT '[inferred] Order of the receipt, repeated on purpose so composite foreign keys guarantee the receipt and the order line belong to the same order.',
+  PackagesReceived INT UNSIGNED NOT NULL COMMENT 'Whole packages received. Source: Receipt_Item.Packages_Received.',
   CONSTRAINT ck_ri_packages CHECK (PackagesReceived > 0),
   CONSTRAINT fk_ri_receipt
     FOREIGN KEY (ReceiptID, PurchaseOrderID)
@@ -149,23 +149,23 @@ CREATE TABLE ReceiptItem (
   CONSTRAINT fk_ri_po_item
     FOREIGN KEY (POItemID, PurchaseOrderID)
     REFERENCES PurchaseOrderItem(POItemID, PurchaseOrderID)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Received lines; each one creates exactly one inventory lot. Units received = PackagesReceived x the order line PackageSize. Source: sheet Receipt_Item.';
 
 CREATE TABLE InventoryBatch (
-  BatchID VARCHAR(12) PRIMARY KEY,
-  MedicationID VARCHAR(10) NOT NULL,
-  SupplierID VARCHAR(10) NOT NULL,
-  PharmacyID VARCHAR(10) NOT NULL,
+  BatchID VARCHAR(12) PRIMARY KEY COMMENT 'Lot identifier. Source: Inventory_Batch.Batch_ID.',
+  MedicationID VARCHAR(10) NOT NULL COMMENT 'Drug of the lot. Controlled redundancy: needed for opening lots; equals the order line drug for received lots. Source: Inventory_Batch.Medication_ID.',
+  SupplierID VARCHAR(10) NOT NULL COMMENT 'Supplier of the lot. Controlled redundancy: opening lots have no purchase chain. Source: Inventory_Batch.Supplier_ID.',
+  PharmacyID VARCHAR(10) NOT NULL COMMENT 'Pharmacy holding the lot. Source: Inventory_Batch.Location_ID.',
   -- NULL for opening lots (stock already on hand when the ledger began).
-  ReceiptItemID VARCHAR(14) NULL,
-  LotNumber VARCHAR(40) NOT NULL,
-  DateReceived DATE NOT NULL,
-  ExpirationDate DATE NOT NULL,
+  ReceiptItemID VARCHAR(14) NULL COMMENT 'Received line that created the lot. NULL for opening lots (stock on hand when the ledger began). Source: Inventory_Batch.Receipt_Item_ID.',
+  LotNumber VARCHAR(40) NOT NULL COMMENT 'Manufacturer lot number; unique. Source: Inventory_Batch.Lot_Number.',
+  DateReceived DATE NOT NULL COMMENT 'Controlled redundancy: equals the receipt date for received lots; snapshot date for opening lots. Source: Inventory_Batch.Date_Received.',
+  ExpirationDate DATE NOT NULL COMMENT 'Not dispensable on or after this date. Source: Inventory_Batch.Expiration_Date.',
   -- Cost per inventory unit.
-  UnitCost DECIMAL(12,4) NOT NULL,
+  UnitCost DECIMAL(12,4) NOT NULL COMMENT 'Lot cost per inventory unit; equals the order line cost for received lots. Source: Inventory_Batch.Unit_Cost.',
   -- Derived from the receipt link, so the two can never disagree.
   SourceType ENUM('OPENING','RECEIPT')
-    GENERATED ALWAYS AS (IF(ReceiptItemID IS NULL, 'OPENING', 'RECEIPT')) VIRTUAL,
+    GENERATED ALWAYS AS (IF(ReceiptItemID IS NULL, 'OPENING', 'RECEIPT')) VIRTUAL COMMENT '[derived] OPENING when ReceiptItemID is null, otherwise RECEIPT. Not in the source.',
   CONSTRAINT uq_batch_lot UNIQUE (LotNumber),
   CONSTRAINT uq_batch_receipt_item UNIQUE (ReceiptItemID),
   CONSTRAINT ck_batch_expiry CHECK (ExpirationDate > DateReceived),
@@ -178,24 +178,24 @@ CREATE TABLE InventoryBatch (
     FOREIGN KEY (PharmacyID) REFERENCES Pharmacy(PharmacyID),
   CONSTRAINT fk_batch_receipt_item
     FOREIGN KEY (ReceiptItemID) REFERENCES ReceiptItem(ReceiptItemID)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Inventory lots: one drug at one pharmacy. Opening lots have no receipt item. Source: sheet Inventory_Batch.';
 
 CREATE TABLE TransactionType (
-  TransactionType VARCHAR(30) PRIMARY KEY,
-  Direction ENUM('POSITIVE','NEGATIVE','EITHER') NOT NULL,
-  Description VARCHAR(180) NOT NULL
-) ENGINE=InnoDB;
+  TransactionType VARCHAR(30) PRIMARY KEY COMMENT 'Movement type code. Source: Inventory_Transaction.Transaction_Type (distinct values).',
+  Direction ENUM('POSITIVE','NEGATIVE','EITHER') NOT NULL COMMENT '[inferred] Required sign of QuantityChange for this type.',
+  Description VARCHAR(180) NOT NULL COMMENT '[inferred] What the movement means.'
+) ENGINE=InnoDB COMMENT='Catalog of ledger movement types and their sign. [inferred] The codes come from Inventory_Transaction.Transaction_Type; Direction and Description are defined by the model.';
 
 -- Signed inventory ledger. The balance of a batch is the sum of its QuantityChange values,
 -- expressed in the medication's inventory unit.
 CREATE TABLE InventoryTransaction (
-  TransactionID VARCHAR(14) PRIMARY KEY,
-  BatchID VARCHAR(12) NOT NULL,
-  TransactionType VARCHAR(30) NOT NULL,
-  QuantityChange INT NOT NULL,
-  TransactionTimestamp DATETIME NOT NULL,
-  RxNumber VARCHAR(30) NULL,
-  EmployeeID VARCHAR(10) NOT NULL,
+  TransactionID VARCHAR(14) PRIMARY KEY COMMENT 'Movement identifier, assigned in timestamp order. Source: Inventory_Transaction.Transaction_ID.',
+  BatchID VARCHAR(12) NOT NULL COMMENT 'Lot the movement applies to. The drug is derived through the lot. Source: Inventory_Transaction.Batch_ID.',
+  TransactionType VARCHAR(30) NOT NULL COMMENT 'Kind of movement. Source: Inventory_Transaction.Transaction_Type.',
+  QuantityChange INT NOT NULL COMMENT 'Signed quantity in the drug inventory unit. Positive for OPENING_BALANCE, RECEIPT and ADJUSTMENT_POS; negative for the other types; never zero. Source: Inventory_Transaction.Quantity_Change.',
+  TransactionTimestamp DATETIME NOT NULL COMMENT 'Event date and time; orders events within a day. Source: Inventory_Transaction.Transaction_Timestamp.',
+  RxNumber VARCHAR(30) NULL COMMENT 'Prescription number. Only on DISPENSE rows; a fill spanning two lots has two rows with the same number. Source: Inventory_Transaction.Rx_Number.',
+  EmployeeID VARCHAR(10) NOT NULL COMMENT 'Employee who performed the movement. Source: Inventory_Transaction.Employee_ID.',
   CONSTRAINT ck_inventory_txn_nonzero CHECK (QuantityChange <> 0),
   CONSTRAINT fk_txn_batch
     FOREIGN KEY (BatchID) REFERENCES InventoryBatch(BatchID),
@@ -206,16 +206,16 @@ CREATE TABLE InventoryTransaction (
   INDEX ix_txn_batch_time (BatchID, TransactionTimestamp),
   INDEX ix_txn_type_time (TransactionType, TransactionTimestamp),
   INDEX ix_txn_rx (RxNumber)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Signed inventory ledger. The balance of a batch is the sum of its QuantityChange values. Append-only by design. Source: sheet Inventory_Transaction.';
 
 CREATE TABLE ScenarioMetadata (
-  MedicationID VARCHAR(10) NOT NULL,
-  ScenarioTag VARCHAR(60) NOT NULL,
-  ScenarioDescription VARCHAR(300) NOT NULL,
+  MedicationID VARCHAR(10) NOT NULL COMMENT 'Medication the scenario is about. Source: Scenario_Metadata.Medication_ID.',
+  ScenarioTag VARCHAR(60) NOT NULL COMMENT 'Scenario label; part of the key. Source: Scenario_Metadata.Scenario_Tag.',
+  ScenarioDescription VARCHAR(300) NOT NULL COMMENT 'What the scenario demonstrates. Source: Scenario_Metadata.Scenario_Description.',
   PRIMARY KEY (MedicationID, ScenarioTag),
   CONSTRAINT fk_scenario_medication
     FOREIGN KEY (MedicationID) REFERENCES Medication(MedicationID)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB COMMENT='Synthetic demo scenarios per medication. Test fixture, not operational stock. Source: sheet Scenario_Metadata.';
 
 INSERT INTO TransactionType (TransactionType, Direction, Description) VALUES
   ('OPENING_BALANCE','POSITIVE','Opening stock loaded when the perpetual ledger begins'),
