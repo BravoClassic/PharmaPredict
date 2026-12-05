@@ -2,12 +2,22 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 REJECT, WARNING = "reject", "warning"
+
+
+def sha256_of(path: Path) -> str:
+    """The fingerprint of a file, so a report says exactly which workbook it describes."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 # Rule id -> (level, what it checks). Mirrors docs/ETL_SPEC.md, section 5.
 RULES = {

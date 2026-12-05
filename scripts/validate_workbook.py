@@ -10,20 +10,11 @@ Exit code 0 when the workbook can be loaded (warnings are allowed), 1 when any r
 from __future__ import annotations
 
 import argparse
-import hashlib
 import sys
 from pathlib import Path
 
-from workbook_etl.report import RULES
+from workbook_etl.report import sha256_of
 from workbook_etl.validate import validate_workbook
-
-
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def main() -> int:

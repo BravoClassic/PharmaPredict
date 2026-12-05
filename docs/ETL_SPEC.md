@@ -308,7 +308,7 @@ workbook row:
 
 ## 8. Reconciliation (what DATA-03 must report)
 
-After the load, the importer compares the database with the workbook and reports:
+The importer compares the database with the workbook **before it commits**. If anything differs, the whole load is rolled back. With `--report FILE` it writes the result as a Markdown report. It compares and reports:
 
 | Check | Expected today |
 |---|---|

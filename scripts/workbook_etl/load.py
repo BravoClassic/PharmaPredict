@@ -76,6 +76,15 @@ class LoadFailed(Exception):
     """The database refused part of the load. Everything was rolled back."""
 
 
+class ReconciliationFailed(LoadFailed):
+    """The data was loaded but does not match the workbook, so it was rolled back."""
+
+    def __init__(self, verification):
+        self.verification = verification
+        super().__init__("the database does not match the workbook after the load: "
+                         + "; ".join(verification.failures))
+
+
 # ------------------------------------------------------------------------- rows
 def _rename(record: dict, sheet: str) -> dict:
     """Workbook column names to target column names, for the columns of one sheet."""
@@ -243,10 +252,15 @@ def execute_load(conn: Connection, plan: Plan) -> None:
 class LoadResult:
     plan: Plan
     applied: bool  # False for a dry run or when there are conflicts
+    verification: object = None  # the reconciliation, when one was requested
 
 
-def load(engine: Engine, rows: dict, dry_run: bool = False) -> LoadResult:
-    """Plan and, unless this is a dry run or there are conflicts, load in one transaction."""
+def load(engine: Engine, rows: dict, dry_run: bool = False, verify=None) -> LoadResult:
+    """Plan and, unless this is a dry run or there are conflicts, load in one transaction.
+
+    ``verify(conn, plan)`` runs inside the transaction after the rows are inserted. It returns an
+    object with ``ok`` and ``failures``; when it is not ok the whole load is rolled back.
+    """
     if dry_run:
         with engine.connect() as conn:
             return LoadResult(plan_load(conn, rows), applied=False)
@@ -255,4 +269,7 @@ def load(engine: Engine, rows: dict, dry_run: bool = False) -> LoadResult:
         if plan.conflicts:
             return LoadResult(plan, applied=False)
         execute_load(conn, plan)
-    return LoadResult(plan, applied=True)
+        verification = verify(conn, plan) if verify else None
+        if verification is not None and not verification.ok:
+            raise ReconciliationFailed(verification)
+    return LoadResult(plan, applied=True, verification=verification)
