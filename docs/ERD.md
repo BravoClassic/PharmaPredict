@@ -216,6 +216,7 @@ erDiagram
 | `vw_inventory_summary` | per pharmacy and medication totals with policy |
 | `vw_reference_clock` | "now" for the historical fixture (latest transaction time) |
 | `vw_fefo_eligible` | lots with positive balance that are not expired |
+| `vw_fefo_queue` | the FEFO queue: eligible lots with their position, units ahead and running total |
 | `vw_expiring_60d` | eligible lots expiring within 60 days |
 | `vw_po_status` | received vs ordered, per PO line |
 | `vw_units_on_order` | outstanding units per pharmacy and medication |
@@ -240,6 +241,12 @@ receipt (business invariant 3). The targets are the unique keys `uq_receipt_orde
 - `trg_inventory_transaction_no_update` and `trg_inventory_transaction_no_delete` (before update and
   before delete): always refuse. The ledger is append-only; a mistake is corrected by posting an
   adjustment. `REPLACE` and `INSERT ... ON DUPLICATE KEY UPDATE` are refused as well.
+
+**FEFO** (migration `0005`). `vw_fefo_queue` ranks the lots that can be dispensed (positive balance, not
+expired) by expiration date, then received date, then lot id. `sp_dispense_fefo(pharmacy, medication,
+quantity, rx, employee, at)` takes the quantity from those lots in order and posts one `DISPENSE` movement
+per lot. It locks the candidate lots in FEFO order, so simultaneous dispenses queue up and cannot deadlock,
+and it refuses the whole request, before writing anything, when the usable stock is not enough.
 
 **Receiving rules** (migration `0004`). Triggers on `ReceiptItem` and `InventoryBatch` call two stored
 procedures. `sp_check_receipt_line` locks the purchase order line and refuses a receipt beyond the

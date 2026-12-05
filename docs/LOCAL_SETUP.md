@@ -171,7 +171,7 @@ schema is already in place with `alembic stamp head`.
 
 - MySQL schema (logical model v1.0): tables, keys, constraints, views, trigger and table comments.
 - Alembic baseline migration, with downgrade, and a test that keeps it equal to `db/schema.sql`.
-- Append-only, concurrency-safe stock ledger and receiving rules (migrations `0002` to `0004`).
+- Append-only, concurrency-safe stock ledger, receiving rules, FEFO queue and an atomic FEFO dispense procedure (migrations `0002` to `0005`).
 - Constraint test suite (`tests/db/`) and the generated data dictionary (`docs/DATA_DICTIONARY.md`).
 - Workbook profile (`scripts/profile_workbook.py`) and workbook validator (`scripts/validate_workbook.py`).
 - Repeatable workbook import with a reconciliation report (`scripts/import_workbook.py`,

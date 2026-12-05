@@ -287,7 +287,9 @@ third normal form, and it will be justified as such in DOC-01.
    balance; an `EXPIRATION` transaction does. In the data, all 52 lots that had expired by the end
    of the period have a balance of zero (consumed or written off with 4 `EXPIRATION` rows).
 7. **FEFO eligibility** is a rule over balances, not a stored state: a lot is eligible when its
-   balance is positive and it has not expired as of the reference time (invariant 5).
+   balance is positive and it has not expired as of the reference time (invariant 5). Eligible lots
+   are ranked first-expired-first-out in `vw_fefo_queue`, and `sp_dispense_fefo` dispenses along that
+   order (migration `0005`).
 8. **Reference time.** The fixture is historical (2015-10-19 to 2016-11-07). "Now" for demos and
    tests is the latest transaction timestamp in the ledger; a production deployment would use the
    wall clock.
