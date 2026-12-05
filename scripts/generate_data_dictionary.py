@@ -59,12 +59,39 @@ VIEW_DESCRIPTIONS = {
     "vw_low_stock": "Inventory summary rows at or below the reorder point, with the units on order.",
 }
 
+ROUTINE_DESCRIPTIONS = {
+    "sp_check_receipt_line": (
+        "Refuses a received line that would take a purchase order line past the packages ordered. It locks "
+        "the order line first, so simultaneous receipts are checked one after the other."
+    ),
+    "sp_check_batch_lineage": (
+        "Refuses a received lot whose medication, supplier, unit cost or received date differs from its "
+        "purchase order line, order or receipt. Opening lots are not checked."
+    ),
+}
+
 TRIGGER_DESCRIPTIONS = {
     "trg_inventory_transaction_validate": (
         "Before each ledger insert: the sign of QuantityChange must match the type direction; "
         "a dispense cannot happen on or after the lot expiration date and needs an RxNumber; "
         "and no movement may take the lot balance below zero. The trigger locks the lot first, so "
-        "movements posted at the same time are checked one after the other."
+        "movements posted at the same time are checked one after the other. A RECEIPT movement needs a lot "
+        "created by a receipt, equals packages received x package size, and is unique per lot; an "
+        "OPENING_BALANCE movement is only for opening lots, one each."
+    ),
+    "trg_receipt_item_check_ins": (
+        "Before a received line is inserted: it cannot take the order line past the packages ordered "
+        "(calls sp_check_receipt_line)."
+    ),
+    "trg_receipt_item_check_upd": (
+        "Before a received line is updated: the quantity and order line are fixed once the line has created "
+        "a lot; otherwise the same check as on insert."
+    ),
+    "trg_inventory_batch_lineage_ins": (
+        "Before a lot is inserted: a received lot must match its purchase chain (calls sp_check_batch_lineage)."
+    ),
+    "trg_inventory_batch_lineage_upd": (
+        "Before a lot is updated: the same purchase-chain check as on insert."
     ),
     "trg_inventory_transaction_no_update": (
         "Before any update of a ledger row: always refused. The ledger is append-only; a mistake is "
@@ -135,6 +162,14 @@ def load_metadata(conn) -> dict:
         SELECT trigger_name AS name, event_manipulation AS event, event_object_table AS t,
                action_timing AS timing
         FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY trigger_name""")
+    meta["routines"] = rows_of(conn, """
+        SELECT routine_name AS name, routine_type AS kind FROM information_schema.routines
+        WHERE routine_schema = DATABASE() ORDER BY routine_name""")
+    meta["parameters"] = rows_of(conn, """
+        SELECT specific_name AS routine, parameter_mode AS mode, parameter_name AS name,
+               dtd_identifier AS typ
+        FROM information_schema.parameters WHERE specific_schema = DATABASE() AND parameter_name IS NOT NULL
+        ORDER BY specific_name, ordinal_position""")
     meta["transaction_types"] = rows_of(conn, "SELECT TransactionType AS code, Direction AS direction, Description AS description FROM TransactionType ORDER BY TransactionType")
     return meta
 
@@ -160,6 +195,7 @@ def check_documented(meta: dict) -> None:
     missing += [f"CHECK {c['name']}" for c in meta["checks"] if c["name"] not in CHECK_DESCRIPTIONS]
     missing += [f"view {v['name']}" for v in meta["views"] if v["name"] not in VIEW_DESCRIPTIONS]
     missing += [f"trigger {t['name']}" for t in meta["triggers"] if t["name"] not in TRIGGER_DESCRIPTIONS]
+    missing += [f"routine {r['name']}" for r in meta["routines"] if r["name"] not in ROUTINE_DESCRIPTIONS]
     missing += [f"table {t['name']}" for t in meta["tables"] if not t["comment"]]
     missing += [f"column {c['t']}.{c['name']}" for c in meta["columns"]
                 if not c["comment"] and c["t"] in {t["name"] for t in meta["tables"]}]
@@ -238,8 +274,9 @@ def build_document(conn) -> str:
         "matches `db/schema.sql`. Do not edit it by hand: change the `COMMENT` clauses in the "
         "schema (or the descriptions in the script) and generate it again.",
         "",
-        f"The model has **{len(names)} tables**, **{len(meta['views'])} views** and "
-        f"**{len(meta['triggers'])} trigger{'' if len(meta['triggers']) == 1 else 's'}**. The logical design is in `docs/LOGICAL_MODEL.md` "
+        f"The model has **{len(names)} tables**, **{len(meta['views'])} views**, "
+        f"**{len(meta['triggers'])} trigger{'' if len(meta['triggers']) == 1 else 's'}** and "
+        f"**{len(meta['routines'])} stored routine{'' if len(meta['routines']) == 1 else 's'}**. The logical design is in `docs/LOGICAL_MODEL.md` "
         "and the diagram in `docs/ERD.md`.",
         "",
         "Conventions used in the descriptions:",
@@ -276,6 +313,15 @@ def build_document(conn) -> str:
     out += ["", "## 5. Triggers", ""]
     out.append(md_table(["Trigger", "When", "Rules"],
                         [[f"`{t['name']}`", f"{t['timing']} {t['event']} on `{t['t']}`", TRIGGER_DESCRIPTIONS[t["name"]]] for t in meta["triggers"]]))
+    if meta["routines"]:
+        params = defaultdict(list)
+        for p in meta["parameters"]:
+            params[p["routine"]].append(f"{p['mode']} {p['name']} {p['typ']}")
+        out += ["", "## 6. Stored routines", "",
+                "Called by the triggers (and by the application when a routine is meant for it).", ""]
+        out.append(md_table(["Routine", "Kind", "Parameters", "What it does"],
+                            [[f"`{r['name']}`", r["kind"].lower(), "; ".join(params[r["name"]]),
+                              ROUTINE_DESCRIPTIONS[r["name"]]] for r in meta["routines"]]))
     return "\n".join(out) + "\n"
 
 

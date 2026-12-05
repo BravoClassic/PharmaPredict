@@ -346,6 +346,80 @@ WHERE s.QuantityOnHand <= s.ReorderPoint;
 
 DELIMITER $$
 
+-- Receiving rules (docs/ERD_AUDIT.md D-17, D-18, D-20). The procedures are called by the triggers
+-- below, so the insert and update triggers share one definition of each rule.
+CREATE PROCEDURE sp_check_receipt_line(
+  IN p_receipt_item_id VARCHAR(14),
+  IN p_po_item_id VARCHAR(14),
+  IN p_packages INT UNSIGNED
+)
+BEGIN
+  DECLARE v_ordered BIGINT;
+  DECLARE v_received BIGINT;
+
+  -- Lock the order line, so receipts of the same line are checked one after the other.
+  SELECT PackagesOrdered
+    INTO v_ordered
+  FROM PurchaseOrderItem
+  WHERE POItemID = p_po_item_id
+  FOR UPDATE;
+
+  -- A locking read returns the latest committed receipts.
+  SELECT COALESCE(SUM(PackagesReceived),0)
+    INTO v_received
+  FROM ReceiptItem
+  WHERE POItemID = p_po_item_id
+    AND ReceiptItemID <> p_receipt_item_id
+  FOR SHARE;
+
+  IF v_received + p_packages > v_ordered THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Received packages would exceed the packages ordered for the purchase order line';
+  END IF;
+END$$
+
+CREATE PROCEDURE sp_check_batch_lineage(
+  IN p_receipt_item_id VARCHAR(14),
+  IN p_medication_id VARCHAR(10),
+  IN p_supplier_id VARCHAR(10),
+  IN p_date_received DATE,
+  IN p_unit_cost DECIMAL(12,4)
+)
+BEGIN
+  DECLARE v_medication VARCHAR(10);
+  DECLARE v_supplier VARCHAR(10);
+  DECLARE v_cost DECIMAL(12,4);
+  DECLARE v_date DATE;
+
+  -- Opening lots have no purchase chain, so only received lots are checked.
+  IF p_receipt_item_id IS NOT NULL THEN
+    SELECT poi.MedicationID, po.SupplierID, poi.UnitCost, DATE(r.ReceiptTimestamp)
+      INTO v_medication, v_supplier, v_cost, v_date
+    FROM ReceiptItem ri
+    JOIN PurchaseOrderItem poi ON poi.POItemID = ri.POItemID
+    JOIN PurchaseOrder po ON po.PurchaseOrderID = poi.PurchaseOrderID
+    JOIN Receipt r ON r.ReceiptID = ri.ReceiptID
+    WHERE ri.ReceiptItemID = p_receipt_item_id;
+
+    IF p_medication_id <> v_medication THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'The lot medication must equal the medication of the purchase order line';
+    END IF;
+    IF p_supplier_id <> v_supplier THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'The lot supplier must equal the supplier of the purchase order';
+    END IF;
+    IF p_unit_cost <> v_cost THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'The lot unit cost must equal the unit cost of the purchase order line';
+    END IF;
+    IF p_date_received <> v_date THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'The lot received date must equal the date of the receipt';
+    END IF;
+  END IF;
+END$$
+
 CREATE TRIGGER trg_inventory_transaction_validate
 BEFORE INSERT ON InventoryTransaction
 FOR EACH ROW
@@ -353,11 +427,15 @@ BEGIN
   DECLARE v_expiration DATE;
   DECLARE v_direction VARCHAR(10);
   DECLARE v_balance BIGINT;
+  DECLARE v_batch VARCHAR(12);
+  DECLARE v_receipt_item VARCHAR(14);
+  DECLARE v_expected BIGINT;
+  DECLARE v_existing BIGINT;
 
   -- Concurrency: lock the lot row first. Movements of one lot are then applied one at a time,
   -- so two people cannot both spend the same stock.
-  SELECT ExpirationDate
-    INTO v_expiration
+  SELECT BatchID, ExpirationDate, ReceiptItemID
+    INTO v_batch, v_expiration, v_receipt_item
   FROM InventoryBatch
   WHERE BatchID = NEW.BatchID
   FOR UPDATE;
@@ -388,6 +466,55 @@ BEGIN
       SET MESSAGE_TEXT = 'Dispense transaction requires RxNumber';
   END IF;
 
+  -- Receiving rules. The lot row is already locked, so these checks cannot interleave with another
+  -- movement of the same lot.
+  IF v_batch IS NOT NULL AND NEW.TransactionType = 'RECEIPT' THEN
+    IF v_receipt_item IS NULL THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'A RECEIPT movement needs a lot created by a receipt';
+    END IF;
+
+    SELECT ri.PackagesReceived * poi.PackageSize
+      INTO v_expected
+    FROM ReceiptItem ri
+    JOIN PurchaseOrderItem poi ON poi.POItemID = ri.POItemID
+    WHERE ri.ReceiptItemID = v_receipt_item;
+
+    IF NEW.QuantityChange <> v_expected THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'The RECEIPT quantity must equal the packages received times the package size';
+    END IF;
+
+    SELECT COUNT(*)
+      INTO v_existing
+    FROM InventoryTransaction
+    WHERE BatchID = NEW.BatchID AND TransactionType = 'RECEIPT'
+    FOR SHARE;
+
+    IF v_existing > 0 THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'The lot already has its RECEIPT movement';
+    END IF;
+  END IF;
+
+  IF v_batch IS NOT NULL AND NEW.TransactionType = 'OPENING_BALANCE' THEN
+    IF v_receipt_item IS NOT NULL THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'An OPENING_BALANCE movement applies only to opening lots';
+    END IF;
+
+    SELECT COUNT(*)
+      INTO v_existing
+    FROM InventoryTransaction
+    WHERE BatchID = NEW.BatchID AND TransactionType = 'OPENING_BALANCE'
+    FOR SHARE;
+
+    IF v_existing > 0 THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'The lot already has its OPENING_BALANCE movement';
+    END IF;
+  END IF;
+
   -- A locking read returns the latest committed movements, not the transaction's older snapshot.
   SELECT COALESCE(SUM(QuantityChange),0)
     INTO v_balance
@@ -415,5 +542,41 @@ BEFORE DELETE ON InventoryTransaction
 FOR EACH ROW
 SIGNAL SQLSTATE '45000'
   SET MESSAGE_TEXT = 'The ledger is append-only: a movement cannot be deleted. Post a correcting adjustment instead'$$
+
+-- Receiving rules, applied when a received line or a received lot is written.
+CREATE TRIGGER trg_receipt_item_check_ins
+BEFORE INSERT ON ReceiptItem
+FOR EACH ROW
+BEGIN
+  CALL sp_check_receipt_line(NEW.ReceiptItemID, NEW.POItemID, NEW.PackagesReceived);
+END$$
+
+CREATE TRIGGER trg_receipt_item_check_upd
+BEFORE UPDATE ON ReceiptItem
+FOR EACH ROW
+BEGIN
+  -- Once a received line has created its lot, the quantity and the order line are fixed: the lot
+  -- and its RECEIPT movement were built from them.
+  IF EXISTS (SELECT 1 FROM InventoryBatch WHERE ReceiptItemID = OLD.ReceiptItemID)
+     AND (NEW.PackagesReceived <> OLD.PackagesReceived OR NEW.POItemID <> OLD.POItemID) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'A received line that already created a lot cannot be changed';
+  END IF;
+  CALL sp_check_receipt_line(NEW.ReceiptItemID, NEW.POItemID, NEW.PackagesReceived);
+END$$
+
+CREATE TRIGGER trg_inventory_batch_lineage_ins
+BEFORE INSERT ON InventoryBatch
+FOR EACH ROW
+BEGIN
+  CALL sp_check_batch_lineage(NEW.ReceiptItemID, NEW.MedicationID, NEW.SupplierID, NEW.DateReceived, NEW.UnitCost);
+END$$
+
+CREATE TRIGGER trg_inventory_batch_lineage_upd
+BEFORE UPDATE ON InventoryBatch
+FOR EACH ROW
+BEGIN
+  CALL sp_check_batch_lineage(NEW.ReceiptItemID, NEW.MedicationID, NEW.SupplierID, NEW.DateReceived, NEW.UnitCost);
+END$$
 
 DELIMITER ;
