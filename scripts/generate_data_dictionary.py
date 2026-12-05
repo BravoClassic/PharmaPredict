@@ -53,6 +53,7 @@ VIEW_DESCRIPTIONS = {
     "vw_inventory_summary": "Totals per pharmacy and medication, with the reorder policy and earliest active expiration.",
     "vw_reference_clock": "The reference time for the historical fixture: the latest ledger timestamp (current time when the ledger is empty).",
     "vw_fefo_eligible": "Lots with a positive balance that have not expired at the reference time. Candidates for first-expired-first-out dispensing.",
+    "vw_fefo_queue": "The FEFO queue: eligible lots per pharmacy and medication, with FefoRank (expiration date, then received date, then lot id), the units ahead of each lot, the running total and the days to expiry. Expired and empty lots are not in it.",
     "vw_expiring_60d": "Eligible lots that expire within 60 days of the reference time.",
     "vw_po_status": "Per order line: packages ordered, packages received and status (OPEN, PARTIAL or RECEIVED).",
     "vw_units_on_order": "Inventory units still expected per pharmacy and medication (ordered minus received, times package size).",
@@ -60,6 +61,11 @@ VIEW_DESCRIPTIONS = {
 }
 
 ROUTINE_DESCRIPTIONS = {
+    "sp_dispense_fefo": (
+        "Dispenses a quantity by first-expired-first-out and posts one DISPENSE movement per lot taken. It "
+        "locks the candidate lots in FEFO order, refuses the whole request before writing anything when the "
+        "usable stock is not enough, and returns the movements it posted. Call it inside a transaction."
+    ),
     "sp_check_receipt_line": (
         "Refuses a received line that would take a purchase order line past the packages ordered. It locks "
         "the order line first, so simultaneous receipts are checked one after the other."
