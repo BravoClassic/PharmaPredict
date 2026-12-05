@@ -37,9 +37,29 @@ def validate_workbook(path: Path) -> Report:
 
 
 def validate_frames(frames: dict[str, pd.DataFrame], report: Optional[Report] = None) -> Report:
+    return validate_and_convert(frames, report)[0]
+
+
+def load_validated(path: Path):
+    """Read and validate a workbook. Returns (report, converted sheets or None)."""
+    report = Report()
+    try:
+        frames = read_workbook(Path(path))
+    except FileNotFoundError:
+        report.add("V-01", str(path), None, "", "", "the file does not exist")
+        return report, None
+    except Exception as exc:  # not an Excel file, damaged, locked
+        report.add("V-01", str(path), None, "", "", f"the file cannot be read ({exc.__class__.__name__})")
+        return report, None
+    return validate_and_convert(frames, report)
+
+
+def validate_and_convert(frames: dict[str, pd.DataFrame], report: Optional[Report] = None):
+    """Run every rule. Returns (report, converted sheets); the sheets are None when the
+    file contract fails, because nothing can be converted then."""
     report = report or Report()
     if not check_contract(frames, report):
-        return report
+        return report, None
     converted = {name: convert_sheet(sheet, frames[name], report) for name, sheet in SHEETS.items()}
     t = {name: df.to_dict("records") for name, df in converted.items()}
     check_keys(t, report)
@@ -47,7 +67,7 @@ def validate_frames(frames: dict[str, pd.DataFrame], report: Optional[Report] = 
     check_business_rules(t, report)
     check_ledger(t, converted["Inventory_Transaction"], report)
     check_warnings(t, report)
-    return report
+    return report, converted
 
 
 # ----------------------------------------------------------------- file contract

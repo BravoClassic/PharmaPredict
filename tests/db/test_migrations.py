@@ -8,11 +8,10 @@ from pathlib import Path
 
 import pytest
 from alembic import command
-from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from db_support import split_sql_script
+from db_support import alembic_config, split_sql_script
 
 ROOT = Path(__file__).resolve().parents[2]
 CHARSET = "CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
@@ -35,13 +34,6 @@ def scratch(engine):
     with engine.begin() as conn:
         for name in (FROM_SQL, FROM_ALEMBIC):
             conn.execute(text(f"DROP DATABASE IF EXISTS {name}"))
-
-
-def alembic_config(url) -> Config:
-    config = Config(str(ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(ROOT / "db" / "migrations"))
-    config.set_main_option("sqlalchemy.url", url.render_as_string(hide_password=False).replace("%", "%%"))
-    return config
 
 
 def load_schema_sql(url) -> None:

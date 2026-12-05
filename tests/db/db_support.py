@@ -313,6 +313,19 @@ def error_message(exc) -> str:
     return str(exc.orig.args[1])
 
 
+def alembic_config(url):
+    """An Alembic configuration that targets the database at ``url`` whatever the working directory."""
+    from pathlib import Path
+
+    from alembic.config import Config
+
+    root = Path(__file__).resolve().parents[2]
+    config = Config(str(root / "alembic.ini"))
+    config.set_main_option("script_location", str(root / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url.render_as_string(hide_password=False).replace("%", "%%"))
+    return config
+
+
 def split_sql_script(script: str) -> list[str]:
     """Split a SQL script into statements, understanding the mysql client's DELIMITER lines."""
     delimiter, buffer, statements = ";", [], []
