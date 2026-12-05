@@ -85,6 +85,14 @@ python scripts/profile_workbook.py --workbook data/Hinkle_Pharmacy_Synthetic_Dat
 
 This reads the workbook and writes `docs/DATA_PROFILE.md`. It does not touch the database.
 
+To check the workbook against the import rules (`docs/ETL_SPEC.md`) before loading it:
+
+```bash
+python scripts/validate_workbook.py --workbook data/Hinkle_Pharmacy_Synthetic_Dataset.xlsx
+```
+
+It also reads only. `ACCEPTED` means the workbook can be loaded; `REJECTED` lists every problem with its sheet, Excel row and column.
+
 > **Status of the import.** `scripts/import_workbook.py` was written for a different workbook layout
 > and for the earlier version of the schema, so it does not run against the current schema yet. It
 > is being rewritten in DATA-02 and DATA-03. Until then the database contains the reference data
@@ -144,7 +152,7 @@ schema is already in place with `alembic stamp head`.
 - MySQL schema (logical model v1.0): tables, keys, constraints, views, trigger and table comments.
 - Alembic baseline migration, with downgrade, and a test that keeps it equal to `db/schema.sql`.
 - Constraint test suite (`tests/db/`) and the generated data dictionary (`docs/DATA_DICTIONARY.md`).
-- Workbook profile (`scripts/profile_workbook.py`).
+- Workbook profile (`scripts/profile_workbook.py`) and workbook validator (`scripts/validate_workbook.py`).
 
 Not yet implemented: the workbook import for the current schema (DATA-02, DATA-03), stock
 consistency routines and FEFO tests (DB-06, TEST-01), the backend services and the desktop

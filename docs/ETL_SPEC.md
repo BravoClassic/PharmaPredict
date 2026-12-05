@@ -55,7 +55,7 @@ back completely.
 
 ## 3. Mapping, sheet by sheet
 
-Every source column is mapped; **none is discarded**. "Required" means the target column is
+Every source column is mapped; **none is discarded**. The same mapping, as data, is in `scripts/workbook_etl/mapping.py`; the validator and the importer read it, so this document and the code cannot disagree silently. "Required" means the target column is
 `NOT NULL`. Conversions (C-x) are defined in section 4 and checks (V-x) in section 5. Maximum
 lengths are those of the target columns.
 
@@ -241,7 +241,7 @@ Level **reject** stops the load. Level **warning** is reported and the load cont
 |---|---|---|
 | V-20 | reject | A primary key is empty or repeated within its sheet. For `Scenario_Metadata` the key is (`Medication_ID`, `Scenario_Tag`). |
 | V-21 | reject | A unique rule is broken: `NDC_Number`; `Lot_Number`; `Receipt_Item_ID` in `Inventory_Batch` (non-empty values only); (`Purchase_Order_ID`, `Line_Number`); (`Purchase_Order_ID`, `Medication_ID`); `Manufacturer` names that differ only by case or accents (the database compares them ignoring both). |
-| V-22 | reject | A reference points to a row that does not exist. All 15 references of the profile (`DATA_PROFILE.md`, section 3) are checked, plus `Inventory_Batch.Location_ID`. |
+| V-22 | reject | A reference points to a row that does not exist. All 15 references listed in `DATA_PROFILE.md`, section 3, are checked, including `Inventory_Batch.Location_ID`. |
 | V-23 | reject | `Pharmacy_Location` does not have exactly one row (A-01). |
 
 ### Business rules
@@ -270,7 +270,6 @@ Level **reject** stops the load. Level **warning** is reported and the load cont
 
 | Id | Rule |
 |---|---|
-| W-01 | The same as V-02. |
 | W-02 | A cost needed rounding to 4 decimals (C-3). |
 | W-03 | A PO line has no receipt. Informational: 2 today (open orders). |
 | W-04 | A lot is expired at the reference time and still has a positive balance. 0 today. |
@@ -374,7 +373,27 @@ DATA-03 replaces it. Differences this specification fixes:
 - **Extra rows in the database.** They are reported, not removed (A-08). Revisit if the team wants
   a stricter "database must equal workbook" mode.
 
-## 12. Acceptance criteria (DATA-02)
+## 12. Running the checks
+
+Section 5 is implemented by `scripts/validate_workbook.py`. It reads the workbook and changes nothing:
+
+```bash
+python scripts/validate_workbook.py --workbook data/Hinkle_Pharmacy_Synthetic_Dataset.xlsx
+python scripts/validate_workbook.py --workbook FILE --issues-csv issues.csv   # every issue, for a spreadsheet
+```
+
+It prints the file fingerprint (SHA-256), the rows per sheet, how many issues each rule found, and the
+first 50 of each rule. Exit code `0` means the workbook can be loaded (warnings are allowed); `1` means
+at least one *reject* rule failed and nothing would be loaded.
+
+The code is in `scripts/workbook_etl/` (`mapping.py`, `convert.py`, `validate.py`, `report.py`). The
+tests in `tests/etl/` damage a small valid workbook once per rule and check that the rule fires, and
+they check the real workbook when it is present in `data/`.
+
+Result on `Hinkle_Pharmacy_Synthetic_Dataset.xlsx`: **accepted**, 0 rejects, 2 warnings (W-03, the two open
+order lines).
+
+## 13. Acceptance criteria (DATA-02)
 
 - **Parent-first order:** section 2.
 - **Conversions:** section 4, applied column by column in section 3.
