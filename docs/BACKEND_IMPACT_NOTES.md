@@ -1,11 +1,26 @@
 # Schema changes that touch backend code (notes for review)
 
-Context: while approving the logical model (DB-02) the following changes to `db/schema.sql` were
-agreed on the database side. Each row says what changes, which backend files are affected, and what
-is needed from the backend. Nothing here has been applied to the schema yet; the DDL changes
-happen in DB-03 / DB-04. Source of each item: `docs/ERD_AUDIT.md` (discrepancy IDs in brackets).
+Context: the schema changes below were agreed on the database side while approving the logical model
+(DB-02) and building the schema (DB-03 to DB-06). Each row says what changed, which backend files are
+affected, and what is needed from the backend. Source of each item: `docs/ERD_AUDIT.md` (discrepancy IDs
+in brackets).
 
-Please confirm or object to each item before the schema is changed.
+## Status
+
+The schema changes are **applied** (migrations `0001` to `0005`). The backend code that stopped working
+was corrected, with the team's agreement, and is now tested against a real MySQL database
+(`tests/db/test_backend_integration.py`):
+
+| What | Where |
+|---|---|
+| The dispense no longer names `InventoryTransaction.ReceiptItemID` (item 1). Before this, `InventoryService.dispense` failed against the real schema with `Unknown column 'ReceiptItemID'`; the unit tests could not see it because they use a fake database. | `app/services.py`, `app/models.py` |
+| FEFO candidates come from the database queue (`vw_fefo_queue ... ORDER BY FefoRank`), so there is one definition of the order (item 9). With an explicit dispense time, expiry and reception are judged at that time, as `sp_dispense_fefo` does. Before, a lot that had expired by the requested time was offered and then refused by the trigger. | `app/repositories.py`, `app/services.py` |
+| The balance of a lot is read with a locking read, like the movement trigger, so a transaction with an older snapshot is not refused because of stale numbers. | `app/repositories.py` |
+| A movement refused for a negative balance (MySQL 1644) is reported as `InsufficientStockError` instead of a raw database error (item 6). | `app/services.py` |
+| `run_with_retry` repeats a whole transaction after a lock wait timeout (1205) or a deadlock (1213), as item 6 asks. The `dispense` command uses it. | `app/db.py`, `app/cli.py` |
+
+Still to do in the backend tasks (BE-05, BE-07): receipt posting in the order described in item 8, and
+using `run_with_retry` for every write service.
 
 ## Changes that require backend code edits
 
