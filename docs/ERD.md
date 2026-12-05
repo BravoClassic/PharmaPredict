@@ -74,7 +74,7 @@ erDiagram
         VARCHAR(40) DosageForm
         VARCHAR(141) DisplayName "generated, stored"
         INT ManufacturerID FK
-        VARCHAR(10) InventoryUOM "unit of stock quantities"
+        VARCHAR(10) InventoryUOM "CHECK in closed list; unit of stock quantities"
         INT PackageSize "CHECK > 0; units per package"
         VARCHAR(60) PackageDescription
     }
@@ -126,7 +126,7 @@ erDiagram
     PurchaseOrderItem {
         VARCHAR(14) POItemID PK, UK "unique with PurchaseOrderID"
         VARCHAR(12) PurchaseOrderID FK, UK "unique with LineNumber, MedicationID and POItemID"
-        INT LineNumber UK
+        INT LineNumber UK "CHECK > 0"
         VARCHAR(10) MedicationID FK, UK
         INT PackagesOrdered "CHECK > 0; packages"
         INT PackageSize "CHECK > 0; snapshot"
@@ -163,7 +163,7 @@ erDiagram
 
     TransactionType {
         VARCHAR(30) TransactionType PK
-        ENUM Direction "POSITIVE, NEGATIVE, EITHER; inferred"
+        ENUM Direction "POSITIVE or NEGATIVE; inferred"
         VARCHAR(180) Description "inferred"
     }
 

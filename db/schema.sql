@@ -33,6 +33,10 @@ CREATE TABLE Medication (
   PackageDescription VARCHAR(60) NOT NULL COMMENT 'Human-readable package description, for example Bottle of 500 capsules. Source: Medication.Package_Description.',
   CONSTRAINT uq_medication_ndc UNIQUE (NDCNumber),
   CONSTRAINT ck_medication_package_size CHECK (PackageSize > 0),
+  -- Closed list of inventory units, compared case-sensitively (invariant 6).
+  CONSTRAINT ck_medication_uom CHECK (
+    CAST(InventoryUOM AS BINARY) IN
+      ('TABLET','CAPSULE','PEN','TUBE','INHALER','NEBULE','BOTTLE')),
   CONSTRAINT fk_medication_manufacturer
     FOREIGN KEY (ManufacturerID) REFERENCES Manufacturer(ManufacturerID)
 ) ENGINE=InnoDB COMMENT='Drug catalog, one row per medication. Source: sheet Medication.';
@@ -111,6 +115,7 @@ CREATE TABLE PurchaseOrderItem (
   CONSTRAINT uq_po_medication UNIQUE (PurchaseOrderID, MedicationID),
   -- Target of the composite foreign key from ReceiptItem.
   CONSTRAINT uq_poi_item_order UNIQUE (POItemID, PurchaseOrderID),
+  CONSTRAINT ck_poi_line_number CHECK (LineNumber > 0),
   CONSTRAINT ck_poi_packages CHECK (PackagesOrdered > 0),
   CONSTRAINT ck_poi_package_size CHECK (PackageSize > 0),
   CONSTRAINT ck_poi_unit_cost CHECK (UnitCost >= 0),
@@ -182,7 +187,7 @@ CREATE TABLE InventoryBatch (
 
 CREATE TABLE TransactionType (
   TransactionType VARCHAR(30) PRIMARY KEY COMMENT 'Movement type code. Source: Inventory_Transaction.Transaction_Type (distinct values).',
-  Direction ENUM('POSITIVE','NEGATIVE','EITHER') NOT NULL COMMENT '[inferred] Required sign of QuantityChange for this type.',
+  Direction ENUM('POSITIVE','NEGATIVE') NOT NULL COMMENT '[inferred] Required sign of QuantityChange for this type.',
   Description VARCHAR(180) NOT NULL COMMENT '[inferred] What the movement means.'
 ) ENGINE=InnoDB COMMENT='Catalog of ledger movement types and their sign. [inferred] The codes come from Inventory_Transaction.Transaction_Type; Direction and Description are defined by the model.';
 
