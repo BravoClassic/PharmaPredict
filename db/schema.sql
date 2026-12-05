@@ -354,10 +354,13 @@ BEGIN
   DECLARE v_direction VARCHAR(10);
   DECLARE v_balance BIGINT;
 
+  -- Concurrency: lock the lot row first. Movements of one lot are then applied one at a time,
+  -- so two people cannot both spend the same stock.
   SELECT ExpirationDate
     INTO v_expiration
   FROM InventoryBatch
-  WHERE BatchID = NEW.BatchID;
+  WHERE BatchID = NEW.BatchID
+  FOR UPDATE;
 
   SELECT Direction
     INTO v_direction
@@ -385,10 +388,12 @@ BEGIN
       SET MESSAGE_TEXT = 'Dispense transaction requires RxNumber';
   END IF;
 
+  -- A locking read returns the latest committed movements, not the transaction's older snapshot.
   SELECT COALESCE(SUM(QuantityChange),0)
     INTO v_balance
   FROM InventoryTransaction
-  WHERE BatchID = NEW.BatchID;
+  WHERE BatchID = NEW.BatchID
+  FOR SHARE;
 
   IF v_balance + NEW.QuantityChange < 0 THEN
     SIGNAL SQLSTATE '45000'

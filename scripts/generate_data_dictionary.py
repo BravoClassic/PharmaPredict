@@ -63,7 +63,8 @@ TRIGGER_DESCRIPTIONS = {
     "trg_inventory_transaction_validate": (
         "Before each ledger insert: the sign of QuantityChange must match the type direction; "
         "a dispense cannot happen on or after the lot expiration date and needs an RxNumber; "
-        "and no movement may take the lot balance below zero."
+        "and no movement may take the lot balance below zero. The trigger locks the lot first, so "
+        "movements posted at the same time are checked one after the other."
     ),
 }
 
