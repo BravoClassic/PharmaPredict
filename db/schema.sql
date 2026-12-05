@@ -401,4 +401,19 @@ BEGIN
   END IF;
 END$$
 
+-- The ledger is append-only (audit trail, business invariant 4). A wrong movement is not edited
+-- or removed: it is corrected by posting an adjustment. REPLACE and INSERT ... ON DUPLICATE KEY
+-- UPDATE are covered too, because they delete or update the existing row.
+CREATE TRIGGER trg_inventory_transaction_no_update
+BEFORE UPDATE ON InventoryTransaction
+FOR EACH ROW
+SIGNAL SQLSTATE '45000'
+  SET MESSAGE_TEXT = 'The ledger is append-only: a movement cannot be changed. Post a correcting adjustment instead'$$
+
+CREATE TRIGGER trg_inventory_transaction_no_delete
+BEFORE DELETE ON InventoryTransaction
+FOR EACH ROW
+SIGNAL SQLSTATE '45000'
+  SET MESSAGE_TEXT = 'The ledger is append-only: a movement cannot be deleted. Post a correcting adjustment instead'$$
+
 DELIMITER ;

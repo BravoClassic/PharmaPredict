@@ -66,6 +66,13 @@ TRIGGER_DESCRIPTIONS = {
         "and no movement may take the lot balance below zero. The trigger locks the lot first, so "
         "movements posted at the same time are checked one after the other."
     ),
+    "trg_inventory_transaction_no_update": (
+        "Before any update of a ledger row: always refused. The ledger is append-only; a mistake is "
+        "corrected by posting an adjustment."
+    ),
+    "trg_inventory_transaction_no_delete": (
+        "Before any delete of a ledger row: always refused. Also stops REPLACE, which deletes the old row."
+    ),
 }
 
 
@@ -232,7 +239,7 @@ def build_document(conn) -> str:
         "schema (or the descriptions in the script) and generate it again.",
         "",
         f"The model has **{len(names)} tables**, **{len(meta['views'])} views** and "
-        f"**{len(meta['triggers'])} trigger**. The logical design is in `docs/LOGICAL_MODEL.md` "
+        f"**{len(meta['triggers'])} trigger{'' if len(meta['triggers']) == 1 else 's'}**. The logical design is in `docs/LOGICAL_MODEL.md` "
         "and the diagram in `docs/ERD.md`.",
         "",
         "Conventions used in the descriptions:",
@@ -266,7 +273,7 @@ def build_document(conn) -> str:
     out.append(md_table(["View", "Purpose", "Columns"],
                         [[f"`{v['name']}`", VIEW_DESCRIPTIONS[v["name"]], ", ".join(vcols[v["name"]])] for v in meta["views"]]))
 
-    out += ["", "## 5. Trigger", ""]
+    out += ["", "## 5. Triggers", ""]
     out.append(md_table(["Trigger", "When", "Rules"],
                         [[f"`{t['name']}`", f"{t['timing']} {t['event']} on `{t['t']}`", TRIGGER_DESCRIPTIONS[t["name"]]] for t in meta["triggers"]]))
     return "\n".join(out) + "\n"
