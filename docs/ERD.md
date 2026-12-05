@@ -1,15 +1,17 @@
-# Entity-relationship diagram: current physical schema
+# Entity-relationship diagram: physical schema v1.0
 
-Source: `db/schema.sql` at commit `107fd91` (14 tables). This is the model **as implemented today**,
-before the changes proposed in `docs/ERD_AUDIT.md`. The versioned logical ERD, `docs/LOGICAL_MODEL.md` (DB-02), is the reference model from now on; this file keeps describing what `schema.sql` contains until DB-03 applies it.
+Source: `db/schema.sql`, which implements the logical model v1.0 (`docs/LOGICAL_MODEL.md`).
+14 tables, 20 foreign keys. This is the physical model **as implemented** and verified against a
+clean MySQL 8.4 database. The audit that led to these changes is in `docs/ERD_AUDIT.md`, and it was
+performed on the previous physical model (v0, 21 relationships).
 
 The diagrams are Mermaid text. They render on GitHub and in the VS Code Markdown preview.
 
 How to read them:
 
-- `PK` primary key, `FK` foreign key, `UK` unique key.
+- `PK` primary key, `FK` foreign key, `UK` unique key. A column can carry more than one mark.
 - A comment of `inferred` marks something the physical model added that is not in the workbook
-  (see section 4 of `docs/ERD_AUDIT.md`).
+  (see `docs/ERD_AUDIT.md`, section 4). `generated` marks a column MySQL computes itself.
 - Crow's-foot notation: `||` exactly one, `o|` zero or one, `o{` zero or many.
   Mermaid cannot draw "one or many" where the schema only guarantees "zero or many", so the
   diagrams use the weaker `o{` to match what the database actually enforces.
@@ -24,7 +26,7 @@ use the PNG when a tool does not display SVG.
 | Overview (relationships only) | [erd-physical-overview.png](img/erd-physical-overview.png) | [erd-physical-overview.svg](img/erd-physical-overview.svg) |
 | Detailed (all columns) | [erd-physical-detailed.png](img/erd-physical-detailed.png) | [erd-physical-detailed.svg](img/erd-physical-detailed.svg) |
 
-![Physical ERD, detailed](img/erd-physical-detailed.png)
+![Physical ERD v1.0, detailed](img/erd-physical-detailed.png)
 
 The images are rendered from the Mermaid blocks in this file. If the schema changes, update the
 blocks first and render the images again so the two never disagree.
@@ -38,7 +40,7 @@ erDiagram
     Pharmacy ||--o{ PharmacyMedication : "stocking policy"
     Supplier ||--o{ PurchaseOrder : "receives"
     Pharmacy ||--o{ PurchaseOrder : "places"
-    Employee |o--o{ PurchaseOrder : "orders"
+    Employee ||--o{ PurchaseOrder : "orders"
     PurchaseOrder ||--o{ PurchaseOrderItem : "has lines"
     Medication ||--o{ PurchaseOrderItem : "ordered as"
     PurchaseOrder ||--o{ Receipt : "delivered by"
@@ -51,7 +53,6 @@ erDiagram
     Pharmacy ||--o{ InventoryBatch : "holds"
     InventoryBatch ||--o{ InventoryTransaction : "ledger"
     TransactionType ||--o{ InventoryTransaction : "classifies"
-    ReceiptItem |o--o{ InventoryTransaction : "inferred link"
     Employee ||--o{ InventoryTransaction : "performs"
     Medication ||--o{ ScenarioMetadata : "test fixture"
 ```
@@ -69,11 +70,13 @@ erDiagram
         VARCHAR(10) MedicationID PK
         VARCHAR(20) NDCNumber UK
         VARCHAR(100) GenericName
-        VARCHAR(140) DisplayName "derived in source"
         VARCHAR(40) Strength
         VARCHAR(40) DosageForm
+        VARCHAR(141) DisplayName "generated, stored"
         INT ManufacturerID FK
-        INT PackageSize "CHECK > 0"
+        VARCHAR(10) InventoryUOM "unit of stock quantities"
+        INT PackageSize "CHECK > 0; units per package"
+        VARCHAR(60) PackageDescription
     }
 
     Pharmacy {
@@ -90,7 +93,6 @@ erDiagram
         VARCHAR(10) MedicationID PK, FK
         INT ReorderPoint
         INT TargetDaysOnHand "CHECK > 0"
-        INT LeadTimeDays "CHECK > 0; no source"
     }
 
     Supplier {
@@ -101,6 +103,8 @@ erDiagram
         VARCHAR(160) Email
         VARCHAR(80) City
         CHAR(2) State
+        VARCHAR(30) SupplierType
+        INT StandardLeadTimeDays "CHECK > 0"
     }
 
     Employee {
@@ -114,33 +118,34 @@ erDiagram
         VARCHAR(12) PurchaseOrderID PK
         VARCHAR(10) SupplierID FK
         VARCHAR(10) PharmacyID FK "inferred"
-        VARCHAR(10) OrderedByEmployeeID FK "nullable"
+        VARCHAR(10) OrderedByEmployeeID FK
         DATE OrderDate
         DATE ExpectedDate "CHECK >= OrderDate"
     }
 
     PurchaseOrderItem {
-        VARCHAR(14) POItemID PK
-        VARCHAR(12) PurchaseOrderID FK, UK "unique with LineNumber; unique with MedicationID"
+        VARCHAR(14) POItemID PK, UK "unique with PurchaseOrderID"
+        VARCHAR(12) PurchaseOrderID FK, UK "unique with LineNumber, MedicationID and POItemID"
         INT LineNumber UK
         VARCHAR(10) MedicationID FK, UK
-        INT PackagesOrdered "CHECK > 0"
+        INT PackagesOrdered "CHECK > 0; packages"
         INT PackageSize "CHECK > 0; snapshot"
         DECIMAL UnitCost "DECIMAL(12,4); CHECK >= 0"
     }
 
     Receipt {
-        VARCHAR(12) ReceiptID PK
-        VARCHAR(12) PurchaseOrderID FK
-        DATE ReceiptDate "source is a timestamp"
+        VARCHAR(12) ReceiptID PK, UK "unique with PurchaseOrderID"
+        VARCHAR(12) PurchaseOrderID FK, UK
+        DATETIME ReceiptTimestamp
         VARCHAR(10) ReceivedByEmployeeID FK
     }
 
     ReceiptItem {
         VARCHAR(14) ReceiptItemID PK
-        VARCHAR(12) ReceiptID FK
-        VARCHAR(14) POItemID FK
-        INT PackagesReceived "CHECK > 0"
+        VARCHAR(12) ReceiptID FK "composite FK with PurchaseOrderID to Receipt"
+        VARCHAR(14) POItemID FK "composite FK with PurchaseOrderID to PurchaseOrderItem"
+        VARCHAR(12) PurchaseOrderID FK "same order for receipt and line"
+        INT PackagesReceived "CHECK > 0; packages"
     }
 
     InventoryBatch {
@@ -148,12 +153,12 @@ erDiagram
         VARCHAR(10) MedicationID FK
         VARCHAR(10) SupplierID FK
         VARCHAR(10) PharmacyID FK
-        VARCHAR(14) ReceiptItemID FK, UK "nullable; null = opening lot"
+        VARCHAR(14) ReceiptItemID FK, UK "null for opening lots"
         VARCHAR(40) LotNumber UK
         DATE DateReceived
         DATE ExpirationDate "CHECK > DateReceived"
         DECIMAL UnitCost "DECIMAL(12,4); CHECK >= 0"
-        ENUM SourceType "OPENING or RECEIPT; inferred"
+        ENUM SourceType "generated, virtual: OPENING or RECEIPT"
     }
 
     TransactionType {
@@ -168,7 +173,6 @@ erDiagram
         VARCHAR(30) TransactionType FK
         INT QuantityChange "signed; CHECK <> 0"
         DATETIME TransactionTimestamp
-        VARCHAR(14) ReceiptItemID FK "nullable; inferred"
         VARCHAR(30) RxNumber "nullable"
         VARCHAR(10) EmployeeID FK
     }
@@ -176,7 +180,7 @@ erDiagram
     ScenarioMetadata {
         VARCHAR(10) MedicationID PK, FK
         VARCHAR(60) ScenarioTag PK
-        VARCHAR(255) ScenarioDescription
+        VARCHAR(300) ScenarioDescription
     }
 
     Manufacturer ||--o{ Medication : "makes"
@@ -184,7 +188,7 @@ erDiagram
     Pharmacy ||--o{ PharmacyMedication : "stocking policy"
     Supplier ||--o{ PurchaseOrder : "receives"
     Pharmacy ||--o{ PurchaseOrder : "places"
-    Employee |o--o{ PurchaseOrder : "orders"
+    Employee ||--o{ PurchaseOrder : "orders"
     PurchaseOrder ||--o{ PurchaseOrderItem : "has lines"
     Medication ||--o{ PurchaseOrderItem : "ordered as"
     PurchaseOrder ||--o{ Receipt : "delivered by"
@@ -197,7 +201,6 @@ erDiagram
     Pharmacy ||--o{ InventoryBatch : "holds"
     InventoryBatch ||--o{ InventoryTransaction : "ledger"
     TransactionType ||--o{ InventoryTransaction : "classifies"
-    ReceiptItem |o--o{ InventoryTransaction : "inferred link"
     Employee ||--o{ InventoryTransaction : "performs"
     Medication ||--o{ ScenarioMetadata : "test fixture"
 ```
@@ -205,7 +208,7 @@ erDiagram
 ## 3. What the diagram does not show
 
 **Derived data (views, no stored columns).** On-hand stock is never stored. It is the signed sum of
-`InventoryTransaction.QuantityChange` per batch.
+`InventoryTransaction.QuantityChange` per batch, in the medication's inventory unit.
 
 | View | Purpose |
 |---|---|
@@ -218,14 +221,20 @@ erDiagram
 | `vw_units_on_order` | outstanding units per pharmacy and medication |
 | `vw_low_stock` | summary rows at or below the reorder point |
 
+**Generated columns.** `Medication.DisplayName` is `GenericName`, a space and `Strength`, stored.
+`InventoryBatch.SourceType` is `OPENING` when `ReceiptItemID` is empty and `RECEIPT` otherwise,
+virtual. Neither can be written by hand.
+
+**Composite keys.** `ReceiptItem` carries `PurchaseOrderID` and references `Receipt` by
+(`ReceiptID`, `PurchaseOrderID`) and `PurchaseOrderItem` by (`POItemID`, `PurchaseOrderID`). The
+database therefore rejects a received item whose order line belongs to a different order than its
+receipt (business invariant 3). The targets are the unique keys `uq_receipt_order` and
+`uq_poi_item_order`.
+
 **Rules enforced by trigger `trg_inventory_transaction_validate` (before insert on `InventoryTransaction`).**
 Sign must match the type's direction, no dispense on or after expiry, a dispense needs an
 `RxNumber`, and no movement may take a batch balance below zero.
 
-**Constraints on lineage.** `ck_batch_source_lineage` requires `SourceType = 'OPENING'` with a null
-`ReceiptItemID`, or `SourceType = 'RECEIPT'` with a non-null one. This is how opening lots avoid a
-receipt link (business invariant 2).
-
-**Known gaps** (not drawn because the schema does not enforce them): the receipt item and its
-receipt must belong to the same purchase order, over-receipt is only checked after loading, and
-the ledger can still be changed by `UPDATE` or `DELETE`. See `docs/ERD_AUDIT.md`, items D-16, D-18 and D-19.
+**Known gaps** (not drawn because the schema does not enforce them yet; see `docs/ERD_AUDIT.md`):
+over-receipt is only checked after loading (D-18), the ledger can still be changed by `UPDATE` or
+`DELETE` (D-19), and received lots are not checked against their purchase chain (D-17).
