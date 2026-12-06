@@ -62,7 +62,7 @@ VIEW_DESCRIPTIONS = {
     "vw_transaction_detail": "Each ledger movement with its lot number, medication, pharmacy, the unit cost of its lot and the value of the movement (quantity change times unit cost).",
     "vw_receipt_item_units": "Each received item with the medication, the package size of its order line and the inventory units received (packages times package size).",
     "vw_usage_30d": "Units and cost dispensed per pharmacy and medication in the 30 days that end at the reference time. Only DISPENSE movements count as usage.",
-    "vw_reorder_suggestion": "Per pharmacy and medication: usable stock, valid on-order units, average daily usage over 30 days, whether a reorder is needed (usable plus on order at or below the reorder point) and the suggested packages and units to reach the target days on hand, rounded up to whole packages. A suggestion only: placing an order needs human approval.",
+    "vw_reorder_suggestion": "Per pharmacy and medication: usable stock, valid on-order units, average daily usage over 30 days, whether a reorder is needed (usable plus on order at or below the reorder point), whether the usable stock alone is below the reorder point (BelowReorderPoint) and the suggested packages and units to reach the target days on hand, rounded up to whole packages. A suggestion only: placing an order needs human approval.",
     "vw_inventory_turnover": "Per pharmacy and medication: inventory value, units and cost dispensed in 30 days, days of supply (usable units over average daily usage) and annualized turnover (30-day cost of dispensed units, annualized, over the current inventory value). Empty when there was no usage or no value.",
 }
 

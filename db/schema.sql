@@ -433,7 +433,8 @@ SELECT
        ELSE 0 END AS SuggestedPackages,
   CASE WHEN x.NeedsReorder = 1
        THEN CEILING(GREATEST(0, x.AvgDailyUsage30d * x.TargetDaysOnHand - x.UsableQuantity - x.UnitsOnOrder) / x.PackageSize) * x.PackageSize
-       ELSE 0 END AS SuggestedUnits
+       ELSE 0 END AS SuggestedUnits,
+  x.BelowReorderPoint
 FROM (
   SELECT
     s.PharmacyID,
@@ -445,7 +446,10 @@ FROM (
     s.TargetDaysOnHand,
     m.PackageSize,
     COALESCE(u.UnitsDispensed30d,0) / 30 AS AvgDailyUsage30d,
-    CASE WHEN s.UsableQuantity + COALESCE(o.UnitsOnOrder,0) <= s.ReorderPoint THEN 1 ELSE 0 END AS NeedsReorder
+    CASE WHEN s.UsableQuantity + COALESCE(o.UnitsOnOrder,0) <= s.ReorderPoint THEN 1 ELSE 0 END AS NeedsReorder,
+    -- Usable stock alone at or below the reorder point, whatever is on order. NeedsReorder also counts the
+    -- units on order, so a medication can be below its reorder point and still need nothing.
+    CASE WHEN s.UsableQuantity <= s.ReorderPoint THEN 1 ELSE 0 END AS BelowReorderPoint
   FROM vw_inventory_summary s
   JOIN Medication m ON m.MedicationID = s.MedicationID
   LEFT JOIN vw_units_on_order o ON o.PharmacyID = s.PharmacyID AND o.MedicationID = s.MedicationID
