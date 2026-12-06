@@ -227,7 +227,6 @@ class ReportsPage(QWidget):
         layout=QVBoxLayout(self)
         title=QLabel("Reports"); title.setStyleSheet("font-size:22px;font-weight:600;")
         layout.addWidget(title); layout.addLayout(buttons); layout.addWidget(self.table)
-        self.low_stock()
 
     def show_rows(self,headers,rows):
         self.current_headers=headers
@@ -242,39 +241,52 @@ class ReportsPage(QWidget):
         self.table.resizeColumnsToContents()
 
     def low_stock(self):
-        with session_scope(self.factory) as session:
-            recs=ReportingService(session).reorder_recommendations(PHARMACY_ID)
-        rows=[{
-            "Medication":r.medication_id,"Name":r.display_name,"OnHand":r.quantity_on_hand,
-            "ReorderPoint":r.reorder_point,"OnOrder":r.units_on_order,
-            "SuggestedPackages":r.suggested_packages,"SuggestedUnits":r.suggested_units
-        } for r in recs]
-        self.show_rows(list(rows[0].keys()) if rows else ["Medication","Name","OnHand","ReorderPoint","OnOrder","SuggestedPackages","SuggestedUnits"],rows)
+        try:
+            with session_scope(self.factory) as session:
+                recs=ReportingService(session).reorder_recommendations(PHARMACY_ID)
+            rows=[{
+                "Medication":r.medication_id,"Name":r.display_name,"OnHand":r.quantity_on_hand,
+                "ReorderPoint":r.reorder_point,"OnOrder":r.units_on_order,
+                "SuggestedPackages":r.suggested_packages,"SuggestedUnits":r.suggested_units
+            } for r in recs]
+            headers=["Medication","Name","OnHand","ReorderPoint","OnOrder","SuggestedPackages","SuggestedUnits"]
+            self.show_rows(headers,rows)
+        except Exception as exc:
+            QMessageBox.critical(self,"Report failed",str(exc))
 
     def expiring(self):
-        with session_scope(self.factory) as session:
-            rows=ReportingService(session).expiring_batches(PHARMACY_ID,60)
-        self.show_rows(
-            ["BatchID","MedicationID","DisplayName","LotNumber","ExpirationDate","QuantityOnHand","DaysToExpiry"],
-            rows
-        )
+        try:
+            with session_scope(self.factory) as session:
+                rows=ReportingService(session).expiring_batches(PHARMACY_ID,60)
+            self.show_rows(
+                ["BatchID","MedicationID","DisplayName","LotNumber","ExpirationDate","QuantityOnHand","DaysToExpiry"],
+                rows
+            )
+        except Exception as exc:
+            QMessageBox.critical(self,"Report failed",str(exc))
 
     def valuation(self):
-        with session_scope(self.factory) as session:
-            rows=ReportingService(session).valuation_report(PHARMACY_ID)
-        self.show_rows(
-            ["MedicationID","DisplayName","QuantityOnHand","InventoryValue","EarliestActiveExpiration"],
-            rows
-        )
+        try:
+            with session_scope(self.factory) as session:
+                rows=ReportingService(session).valuation_report(PHARMACY_ID)
+            self.show_rows(
+                ["MedicationID","DisplayName","QuantityOnHand","InventoryValue","EarliestActiveExpiration"],
+                rows
+            )
+        except Exception as exc:
+            QMessageBox.critical(self,"Report failed",str(exc))
 
     def history(self):
-        with session_scope(self.factory) as session:
-            rows=ReportingService(session).transaction_history(PHARMACY_ID,limit=200)
-        self.show_rows(
-            ["TransactionID","MedicationID","DisplayName","BatchID","LotNumber",
-             "TransactionType","QuantityChange","TransactionTimestamp","RxNumber","EmployeeID"],
-            rows
-        )
+        try:
+            with session_scope(self.factory) as session:
+                rows=ReportingService(session).transaction_history(PHARMACY_ID,limit=200)
+            self.show_rows(
+                ["TransactionID","MedicationID","DisplayName","BatchID","LotNumber",
+                 "TransactionType","QuantityChange","TransactionTimestamp","RxNumber","EmployeeID"],
+                rows
+            )
+        except Exception as exc:
+            QMessageBox.critical(self,"Report failed",str(exc))
 
     def export_csv(self):
         if not self.current_headers:
