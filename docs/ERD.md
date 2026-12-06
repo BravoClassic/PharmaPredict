@@ -213,14 +213,14 @@ erDiagram
 | View | Purpose |
 |---|---|
 | `vw_batch_balance` | quantity and value per batch (ledger sum) |
-| `vw_inventory_summary` | per pharmacy and medication totals with policy |
+| `vw_inventory_summary` | per pharmacy and medication totals with policy; the balance split into usable and expired stock |
 | `vw_reference_clock` | "now" for the historical fixture (latest transaction time) |
 | `vw_fefo_eligible` | lots with positive balance that are not expired |
 | `vw_fefo_queue` | the FEFO queue: eligible lots with their position, units ahead and running total |
 | `vw_expiring_60d` | eligible lots expiring within 60 days |
 | `vw_po_status` | received vs ordered, per PO line |
 | `vw_units_on_order` | outstanding units per pharmacy and medication |
-| `vw_low_stock` | summary rows at or below the reorder point |
+| `vw_low_stock` | summary rows whose usable stock is at or below the reorder point |
 
 **Generated columns.** `Medication.DisplayName` is `GenericName`, a space and `Strength`, stored.
 `InventoryBatch.SourceType` is `OPENING` when `ReceiptItemID` is empty and `RECEIPT` otherwise,

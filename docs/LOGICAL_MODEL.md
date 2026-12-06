@@ -285,7 +285,9 @@ third normal form, and it will be justified as such in DOC-01.
    `PackagesReceived` x the order line's `PackageSize`.
 6. **Expired stock stays in the balance until it is written off.** Expiry does not change a lot's
    balance; an `EXPIRATION` transaction does. In the data, all 52 lots that had expired by the end
-   of the period have a balance of zero (consumed or written off with 4 `EXPIRATION` rows).
+   of the period have a balance of zero (consumed or written off with 4 `EXPIRATION` rows). Because
+   expired stock cannot be dispensed, `vw_inventory_summary` splits each balance into
+   `UsableQuantity` and `ExpiredQuantity`, and the low-stock list compares the usable part (migration `0006`).
 7. **FEFO eligibility** is a rule over balances, not a stored state: a lot is eligible when its
    balance is positive and it has not expired as of the reference time (invariant 5). Eligible lots
    are ranked first-expired-first-out in `vw_fefo_queue`, and `sp_dispense_fefo` dispenses along that
