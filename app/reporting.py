@@ -39,19 +39,22 @@ class ReportingService:
     def expiring_batches(self, pharmacy_id: str, days: int = 60) -> list[dict]:
         if days <= 0:
             raise ValueError("days must be positive")
+        as_of = self.session.scalar(text("SELECT AsOfTimestamp FROM vw_reference_clock"))
+        if as_of is None:
+            raise RuntimeError("database reference clock is unavailable")
+        cutoff = as_of.date() + __import__("datetime").timedelta(days=days)
         rows = self.session.execute(
             text(
                 """SELECT q.BatchID,q.MedicationID,m.DisplayName,q.LotNumber,
                           q.ExpirationDate,q.QuantityOnHand,
-                          DATEDIFF(q.ExpirationDate,DATE(c.AsOfTimestamp)) AS DaysToExpiry
+                          DATEDIFF(q.ExpirationDate,:as_of) AS DaysToExpiry
                    FROM vw_fefo_eligible q
                    JOIN Medication m ON m.MedicationID=q.MedicationID
-                   CROSS JOIN vw_reference_clock c
                    WHERE q.PharmacyID=:pharmacy
-                     AND q.ExpirationDate<=DATE_ADD(DATE(c.AsOfTimestamp),INTERVAL :days DAY)
+                     AND q.ExpirationDate<=:cutoff
                    ORDER BY q.ExpirationDate,q.MedicationID"""
             ),
-            {"pharmacy": pharmacy_id, "days": days},
+            {"pharmacy": pharmacy_id, "as_of": as_of.date(), "cutoff": cutoff},
         ).mappings()
         return [dict(r) for r in rows]
 
@@ -71,6 +74,10 @@ class ReportingService:
     def activity_report(self, pharmacy_id: str, days: int = 30) -> list[dict]:
         if days <= 0:
             raise ValueError("days must be positive")
+        as_of = self.session.scalar(text("SELECT AsOfTimestamp FROM vw_reference_clock"))
+        if as_of is None:
+            raise RuntimeError("database reference clock is unavailable")
+        cutoff = as_of - __import__("datetime").timedelta(days=days)
         rows = self.session.execute(
             text(
                 """SELECT t.TransactionType,
@@ -79,14 +86,12 @@ class ReportingService:
                           SUM(ABS(t.QuantityChange)) AS GrossUnits
                    FROM InventoryTransaction t
                    JOIN InventoryBatch b ON b.BatchID=t.BatchID
-                   CROSS JOIN vw_reference_clock c
                    WHERE b.PharmacyID=:pharmacy
-                     AND t.TransactionTimestamp>
-                         DATE_SUB(c.AsOfTimestamp,INTERVAL :days DAY)
+                     AND t.TransactionTimestamp>:cutoff
                    GROUP BY t.TransactionType
                    ORDER BY t.TransactionType"""
             ),
-            {"pharmacy": pharmacy_id, "days": days},
+            {"pharmacy": pharmacy_id, "cutoff": cutoff},
         ).mappings()
         return [dict(r) for r in rows]
 
