@@ -150,6 +150,15 @@ def view_columns(url, name, view):
     return cols
 
 
+def transaction_indexes(url, name):
+    engine = create_engine(url)
+    with engine.connect() as conn:
+        found = set(conn.execute(text("SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = :db "
+                                      "AND table_name = 'InventoryTransaction'"), {"db": name}).scalars().all())
+    engine.dispose()
+    return found
+
+
 def summary_columns(url, name):
     return view_columns(url, name, "vw_inventory_summary")
 
@@ -169,6 +178,11 @@ def test_each_migration_can_be_undone_and_redone_one_step_at_a_time(scratch):
     assert triggers == sorted(RECEIVING + LEDGER + [MOVEMENT])
     assert routines == ["sp_check_batch_lineage", "sp_check_receipt_line", "sp_dispense_fefo"]
     assert "FOR UPDATE" in body and "RECEIPT movement" in body
+
+    command.downgrade(config, "0008")  # undoes the ledger indexes
+    assert transaction_indexes(url, FROM_ALEMBIC) == {"ix_txn_batch_time", "ix_txn_type_time", "ix_txn_rx", "fk_txn_employee"} | {"PRIMARY"}
+    command.upgrade(config, "head")
+    assert "ix_txn_time" in transaction_indexes(url, FROM_ALEMBIC)
 
     command.downgrade(config, "0007")  # undoes BelowReorderPoint
     assert "BelowReorderPoint" not in view_columns(url, FROM_ALEMBIC, "vw_reorder_suggestion")
