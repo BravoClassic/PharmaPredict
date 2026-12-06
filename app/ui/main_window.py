@@ -1,0 +1,316 @@
+"""Minimal Phase III desktop UI wired to live MySQL services."""
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget, QMainWindow, QMessageBox, QPushButton, QSpinBox, QStackedWidget,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
+)
+
+from app.adjustments import AdjustmentService
+from app.db import run_with_retry, session_scope
+from app.repositories import InventoryRepository
+from app.reporting import ReportingService
+from app.services import InsufficientStockError, InventoryService
+
+PHARMACY_ID = "LOC001"
+
+
+def cell(value: object) -> QTableWidgetItem:
+    item = QTableWidgetItem("" if value is None else str(value))
+    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+    return item
+
+
+class InventoryPage(QWidget):
+    def __init__(self, factory):
+        super().__init__()
+        self.factory = factory
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(
+            ["Medication","Name","On hand","Reorder point","Value","Earliest expiry"]
+        )
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.status = QLabel()
+        btn = QPushButton("Refresh")
+        btn.clicked.connect(self.refresh)
+
+        top = QHBoxLayout()
+        title = QLabel("Inventory")
+        title.setStyleSheet("font-size:22px;font-weight:600;")
+        top.addWidget(title); top.addStretch(); top.addWidget(btn)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(top); layout.addWidget(self.status); layout.addWidget(self.table)
+        self.refresh()
+
+    def refresh(self):
+        try:
+            with session_scope(self.factory) as session:
+                rows = InventoryRepository(session).inventory_summary(PHARMACY_ID)
+            self.table.setRowCount(len(rows))
+            for r, row in enumerate(rows):
+                vals = [
+                    row.medication_id,row.display_name,row.quantity_on_hand,row.reorder_point,
+                    "$"+format(row.inventory_value,",.2f"),row.earliest_active_expiration or ""
+                ]
+                for c,v in enumerate(vals):
+                    self.table.setItem(r,c,cell(v))
+            self.table.resizeColumnsToContents()
+            self.status.setText(f"{len(rows)} medication records")
+        except Exception as exc:
+            self.status.setText("Database unavailable")
+            QMessageBox.critical(self,"Inventory load failed",str(exc))
+
+
+class DispensePage(QWidget):
+    def __init__(self, factory, on_success):
+        super().__init__()
+        self.factory=factory
+        self.on_success=on_success
+        self.medication=QLineEdit()
+        self.quantity=QSpinBox(); self.quantity.setRange(1,100000)
+        self.rx=QLineEdit()
+        self.employee=QLineEdit("EMP003")
+        self.table=QTableWidget(0,5)
+        self.table.setHorizontalHeaderLabels(["Batch","Lot","Expiry","Available","FEFO rank"])
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+
+        form=QFormLayout()
+        form.addRow("Medication ID",self.medication)
+        form.addRow("Quantity",self.quantity)
+        form.addRow("Rx number",self.rx)
+        form.addRow("Employee ID",self.employee)
+
+        preview=QPushButton("Show FEFO")
+        preview.clicked.connect(self.load_fefo)
+        submit=QPushButton("Confirm & dispense")
+        submit.clicked.connect(self.submit)
+
+        buttons=QHBoxLayout()
+        buttons.addWidget(preview); buttons.addWidget(submit); buttons.addStretch()
+
+        layout=QVBoxLayout(self)
+        title=QLabel("Dispense")
+        title.setStyleSheet("font-size:22px;font-weight:600;")
+        layout.addWidget(title); layout.addLayout(form); layout.addLayout(buttons); layout.addWidget(self.table)
+
+    def load_fefo(self):
+        mid=self.medication.text().strip()
+        if not mid:
+            QMessageBox.warning(self,"Missing medication","Enter a medication ID.")
+            return
+        try:
+            with session_scope(self.factory) as session:
+                rows=InventoryService(session).fefo_batches(PHARMACY_ID,mid)
+            self.table.setRowCount(len(rows))
+            for r,row in enumerate(rows):
+                for c,v in enumerate([row.batch_id,row.lot_number,row.expiration_date,row.quantity_on_hand,r+1]):
+                    self.table.setItem(r,c,cell(v))
+            self.table.resizeColumnsToContents()
+        except Exception as exc:
+            QMessageBox.critical(self,"FEFO lookup failed",str(exc))
+
+    def submit(self):
+        mid=self.medication.text().strip()
+        rx=self.rx.text().strip()
+        employee=self.employee.text().strip()
+        qty=self.quantity.value()
+        if not mid or not rx or not employee:
+            QMessageBox.warning(self,"Missing fields","Medication, Rx number and employee are required.")
+            return
+        answer=QMessageBox.question(
+            self,"Confirm dispense",
+            f"Dispense {qty} unit(s) of {mid} for Rx {rx} using FEFO?",
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            def work(session):
+                return InventoryService(session).dispense(
+                    pharmacy_id=PHARMACY_ID,medication_id=mid,quantity=qty,
+                    rx_number=rx,employee_id=employee
+                )
+            results=run_with_retry(self.factory,work)
+            QMessageBox.information(
+                self,"Dispense posted",
+                "Posted successfully across: "+", ".join(r.batch_id for r in results)
+            )
+            self.rx.clear()
+            self.load_fefo()
+            self.on_success()
+        except InsufficientStockError as exc:
+            QMessageBox.warning(self,"Insufficient stock",str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self,"Dispense failed",str(exc))
+
+
+class AdjustmentPage(QWidget):
+    def __init__(self,factory,on_success):
+        super().__init__()
+        self.factory=factory; self.on_success=on_success
+        self.batch=QLineEdit()
+        self.delta=QSpinBox(); self.delta.setRange(-100000,100000); self.delta.setValue(1)
+        self.employee=QLineEdit("EMP002")
+        form=QFormLayout()
+        form.addRow("Batch ID",self.batch)
+        form.addRow("Quantity change",self.delta)
+        form.addRow("Employee ID",self.employee)
+        submit=QPushButton("Confirm adjustment")
+        submit.clicked.connect(self.submit)
+        layout=QVBoxLayout(self)
+        title=QLabel("Inventory adjustment"); title.setStyleSheet("font-size:22px;font-weight:600;")
+        layout.addWidget(title); layout.addLayout(form); layout.addWidget(submit); layout.addStretch()
+
+    def submit(self):
+        batch=self.batch.text().strip()
+        delta=self.delta.value()
+        employee=self.employee.text().strip()
+        if not batch or not employee or delta==0:
+            QMessageBox.warning(self,"Invalid input","Batch, employee and a non-zero adjustment are required.")
+            return
+        answer=QMessageBox.question(
+            self,"Confirm adjustment",
+            f"Post adjustment of {delta:+d} unit(s) to {batch}?",
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result=run_with_retry(
+                self.factory,
+                lambda session: AdjustmentService(session).adjust(
+                    batch_id=batch,quantity_delta=delta,employee_id=employee
+                )
+            )
+            QMessageBox.information(
+                self,"Adjustment posted",
+                f"New batch balance: {result.resulting_balance}"
+            )
+            self.on_success()
+        except Exception as exc:
+            QMessageBox.critical(self,"Adjustment failed",str(exc))
+
+
+class ReportsPage(QWidget):
+    def __init__(self,factory):
+        super().__init__()
+        self.factory=factory
+        self.current_headers=[]
+        self.current_rows=[]
+        self.table=QTableWidget()
+
+        low=QPushButton("Low stock / reorder")
+        low.clicked.connect(self.low_stock)
+        exp=QPushButton("Expiring ≤60 days")
+        exp.clicked.connect(self.expiring)
+        val=QPushButton("Inventory valuation")
+        val.clicked.connect(self.valuation)
+        hist=QPushButton("Transaction history")
+        hist.clicked.connect(self.history)
+        export=QPushButton("Export CSV")
+        export.clicked.connect(self.export_csv)
+
+        buttons=QHBoxLayout()
+        for b in [low,exp,val,hist,export]:
+            buttons.addWidget(b)
+        buttons.addStretch()
+
+        layout=QVBoxLayout(self)
+        title=QLabel("Reports"); title.setStyleSheet("font-size:22px;font-weight:600;")
+        layout.addWidget(title); layout.addLayout(buttons); layout.addWidget(self.table)
+        self.low_stock()
+
+    def show_rows(self,headers,rows):
+        self.current_headers=headers
+        self.current_rows=rows
+        self.table.clear()
+        self.table.setColumnCount(len(headers))
+        self.table.setHorizontalHeaderLabels(headers)
+        self.table.setRowCount(len(rows))
+        for r,row in enumerate(rows):
+            for c,key in enumerate(headers):
+                self.table.setItem(r,c,cell(row.get(key,"")))
+        self.table.resizeColumnsToContents()
+
+    def low_stock(self):
+        with session_scope(self.factory) as session:
+            recs=ReportingService(session).reorder_recommendations(PHARMACY_ID)
+        rows=[{
+            "Medication":r.medication_id,"Name":r.display_name,"OnHand":r.quantity_on_hand,
+            "ReorderPoint":r.reorder_point,"OnOrder":r.units_on_order,
+            "SuggestedPackages":r.suggested_packages,"SuggestedUnits":r.suggested_units
+        } for r in recs]
+        self.show_rows(list(rows[0].keys()) if rows else ["Medication","Name","OnHand","ReorderPoint","OnOrder","SuggestedPackages","SuggestedUnits"],rows)
+
+    def expiring(self):
+        with session_scope(self.factory) as session:
+            rows=ReportingService(session).expiring_batches(PHARMACY_ID,60)
+        self.show_rows(
+            ["BatchID","MedicationID","DisplayName","LotNumber","ExpirationDate","QuantityOnHand","DaysToExpiry"],
+            rows
+        )
+
+    def valuation(self):
+        with session_scope(self.factory) as session:
+            rows=ReportingService(session).valuation_report(PHARMACY_ID)
+        self.show_rows(
+            ["MedicationID","DisplayName","QuantityOnHand","InventoryValue","EarliestActiveExpiration"],
+            rows
+        )
+
+    def history(self):
+        with session_scope(self.factory) as session:
+            rows=ReportingService(session).transaction_history(PHARMACY_ID,limit=200)
+        self.show_rows(
+            ["TransactionID","MedicationID","DisplayName","BatchID","LotNumber",
+             "TransactionType","QuantityChange","TransactionTimestamp","RxNumber","EmployeeID"],
+            rows
+        )
+
+    def export_csv(self):
+        if not self.current_headers:
+            return
+        path,_=QFileDialog.getSaveFileName(self,"Export report","pharmapredict_report.csv","CSV Files (*.csv)")
+        if not path:
+            return
+        with open(Path(path),"w",newline="",encoding="utf-8") as fh:
+            writer=csv.DictWriter(fh,fieldnames=self.current_headers)
+            writer.writeheader()
+            for row in self.current_rows:
+                writer.writerow({k:row.get(k,"") for k in self.current_headers})
+        QMessageBox.information(self,"Export complete",f"Saved {path}")
+
+
+class MainWindow(QMainWindow):
+    def __init__(self,factory):
+        super().__init__()
+        self.setWindowTitle("PharmaPredict")
+        self.resize(1200,780)
+
+        self.nav=QListWidget()
+        self.nav.addItems(["Inventory","Dispense","Adjustment","Reports"])
+        self.nav.setFixedWidth(190)
+
+        self.stack=QStackedWidget()
+        self.inventory=InventoryPage(factory)
+        self.dispense=DispensePage(factory,self.inventory.refresh)
+        self.adjust=AdjustmentPage(factory,self.inventory.refresh)
+        self.reports=ReportsPage(factory)
+        for page in [self.inventory,self.dispense,self.adjust,self.reports]:
+            self.stack.addWidget(page)
+
+        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.nav.setCurrentRow(0)
+
+        root=QWidget()
+        layout=QHBoxLayout(root)
+        layout.addWidget(self.nav); layout.addWidget(self.stack,1)
+        self.setCentralWidget(root)
