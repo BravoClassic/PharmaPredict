@@ -52,8 +52,8 @@ def main() -> int:
         candidate = session.execute(
             text(
                 """SELECT MedicationID
-                   FROM vw_inventory_summary
-                   WHERE PharmacyID=:p AND QuantityOnHand>0
+                   FROM vw_fefo_queue
+                   WHERE PharmacyID=:p
                    ORDER BY QuantityOnHand DESC
                    LIMIT 1"""
             ),
@@ -98,8 +98,8 @@ def main() -> int:
         med_id = session.execute(
             text(
                 """SELECT MedicationID
-                   FROM vw_inventory_summary
-                   WHERE PharmacyID=:p AND QuantityOnHand>0
+                   FROM vw_fefo_queue
+                   WHERE PharmacyID=:p
                    ORDER BY QuantityOnHand DESC
                    LIMIT 1"""
             ),
