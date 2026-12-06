@@ -15,7 +15,7 @@ WHERE t.TransactionType = 'DISPENSE'
 
 -- 3. Receipt packages must never exceed ordered packages for a PO line.
 SELECT COUNT(*) AS receipt_line_overages
-FROM vw_po_status
+FROM vw_po_line_status
 WHERE PackagesReceived > PackagesOrdered;
 
 -- 4. Every receipt-sourced batch must have receipt lineage.

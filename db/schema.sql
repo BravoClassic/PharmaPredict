@@ -332,39 +332,61 @@ FROM vw_fefo_eligible e
 CROSS JOIN vw_reference_clock c
 WHERE e.ExpirationDate <= DATE_ADD(DATE(c.AsOfTimestamp), INTERVAL 60 DAY);
 
-CREATE OR REPLACE VIEW vw_po_status AS
+CREATE OR REPLACE VIEW vw_po_line_status AS
 SELECT
-  po.PurchaseOrderID,
   poi.POItemID,
+  poi.PurchaseOrderID,
   poi.MedicationID,
   poi.PackagesOrdered,
-  COALESCE(SUM(ri.PackagesReceived),0) AS PackagesReceived,
+  CAST(COALESCE(SUM(ri.PackagesReceived),0) AS SIGNED) AS PackagesReceived,
+  GREATEST(CAST(poi.PackagesOrdered AS SIGNED) - CAST(COALESCE(SUM(ri.PackagesReceived),0) AS SIGNED), 0) AS PackagesOutstanding,
   CASE
     WHEN COALESCE(SUM(ri.PackagesReceived),0) = 0 THEN 'OPEN'
     WHEN COALESCE(SUM(ri.PackagesReceived),0) < poi.PackagesOrdered THEN 'PARTIAL'
     ELSE 'RECEIVED'
   END AS LineStatus
-FROM PurchaseOrder po
-JOIN PurchaseOrderItem poi ON poi.PurchaseOrderID = po.PurchaseOrderID
+FROM PurchaseOrderItem poi
 LEFT JOIN ReceiptItem ri ON ri.POItemID = poi.POItemID
 GROUP BY
-  po.PurchaseOrderID,poi.POItemID,poi.MedicationID,poi.PackagesOrdered;
+  poi.POItemID,poi.PurchaseOrderID,poi.MedicationID,poi.PackagesOrdered;
+
+CREATE OR REPLACE VIEW vw_po_status AS
+SELECT
+  po.PurchaseOrderID,
+  po.SupplierID,
+  po.PharmacyID,
+  po.OrderDate,
+  po.ExpectedDate,
+  COUNT(*) AS LineCount,
+  SUM(l.PackagesOrdered) AS PackagesOrdered,
+  SUM(l.PackagesReceived) AS PackagesReceived,
+  SUM(l.PackagesOutstanding) AS PackagesOutstanding,
+  CASE
+    WHEN SUM(l.PackagesReceived) = 0 THEN 'OPEN'
+    WHEN SUM(l.PackagesOutstanding) > 0 THEN 'PARTIAL'
+    ELSE 'RECEIVED'
+  END AS POStatus
+FROM PurchaseOrder po
+JOIN vw_po_line_status l ON l.PurchaseOrderID = po.PurchaseOrderID
+GROUP BY
+  po.PurchaseOrderID,po.SupplierID,po.PharmacyID,po.OrderDate,po.ExpectedDate;
 
 CREATE OR REPLACE VIEW vw_units_on_order AS
 SELECT
   po.PharmacyID,
   poi.MedicationID,
-  SUM(
-    GREATEST(poi.PackagesOrdered - COALESCE(r.PackagesReceived,0),0)
-    * poi.PackageSize
-  ) AS UnitsOnOrder
-FROM PurchaseOrder po
-JOIN PurchaseOrderItem poi ON poi.PurchaseOrderID = po.PurchaseOrderID
-LEFT JOIN (
-  SELECT POItemID, SUM(PackagesReceived) AS PackagesReceived
-  FROM ReceiptItem
-  GROUP BY POItemID
-) r ON r.POItemID = poi.POItemID
+  SUM(l.PackagesOutstanding * poi.PackageSize) AS UnitsOnOrder,
+  COUNT(*) AS LinesOnOrder,
+  MIN(po.ExpectedDate) AS EarliestExpectedDate
+FROM vw_po_line_status l
+JOIN PurchaseOrderItem poi ON poi.POItemID = l.POItemID
+JOIN PurchaseOrder po ON po.PurchaseOrderID = l.PurchaseOrderID
+CROSS JOIN vw_reference_clock c
+-- Valid on-order: units still outstanding on a line that is not a stale back-order, that is, whose
+-- expected date is not more than 30 days before the reference time.
+WHERE l.PackagesOutstanding > 0
+  AND (po.ExpectedDate IS NULL
+       OR po.ExpectedDate >= DATE_SUB(DATE(c.AsOfTimestamp), INTERVAL 30 DAY))
 GROUP BY po.PharmacyID,poi.MedicationID;
 
 CREATE OR REPLACE VIEW vw_low_stock AS
@@ -375,9 +397,106 @@ FROM vw_inventory_summary s
 LEFT JOIN vw_units_on_order o
   ON o.PharmacyID = s.PharmacyID
  AND o.MedicationID = s.MedicationID
--- Only usable stock counts: expired units cannot be dispensed. Units already on order are shown but
--- not yet part of the comparison.
-WHERE s.UsableQuantity <= s.ReorderPoint;
+-- Usable stock plus valid on-order units at or below the reorder point. Expired units cannot be
+-- dispensed, so they do not count.
+WHERE s.UsableQuantity + COALESCE(o.UnitsOnOrder,0) <= s.ReorderPoint;
+
+CREATE OR REPLACE VIEW vw_usage_30d AS
+SELECT
+  b.PharmacyID,
+  b.MedicationID,
+  -SUM(t.QuantityChange) AS UnitsDispensed30d,
+  -SUM(t.QuantityChange * b.UnitCost) AS CostDispensed30d
+FROM InventoryTransaction t
+JOIN InventoryBatch b ON b.BatchID = t.BatchID
+CROSS JOIN vw_reference_clock c
+-- The 30 days that end at the reference time. Only dispenses count as usage.
+WHERE t.TransactionType = 'DISPENSE'
+  AND t.TransactionTimestamp >  DATE_SUB(c.AsOfTimestamp, INTERVAL 30 DAY)
+  AND t.TransactionTimestamp <= c.AsOfTimestamp
+GROUP BY b.PharmacyID,b.MedicationID;
+
+CREATE OR REPLACE VIEW vw_reorder_suggestion AS
+SELECT
+  x.PharmacyID,
+  x.MedicationID,
+  x.DisplayName,
+  x.UsableQuantity,
+  x.UnitsOnOrder,
+  x.ReorderPoint,
+  x.TargetDaysOnHand,
+  x.PackageSize,
+  x.AvgDailyUsage30d,
+  x.NeedsReorder,
+  CASE WHEN x.NeedsReorder = 1
+       THEN CEILING(GREATEST(0, x.AvgDailyUsage30d * x.TargetDaysOnHand - x.UsableQuantity - x.UnitsOnOrder) / x.PackageSize)
+       ELSE 0 END AS SuggestedPackages,
+  CASE WHEN x.NeedsReorder = 1
+       THEN CEILING(GREATEST(0, x.AvgDailyUsage30d * x.TargetDaysOnHand - x.UsableQuantity - x.UnitsOnOrder) / x.PackageSize) * x.PackageSize
+       ELSE 0 END AS SuggestedUnits
+FROM (
+  SELECT
+    s.PharmacyID,
+    s.MedicationID,
+    s.DisplayName,
+    s.UsableQuantity,
+    COALESCE(o.UnitsOnOrder,0) AS UnitsOnOrder,
+    s.ReorderPoint,
+    s.TargetDaysOnHand,
+    m.PackageSize,
+    COALESCE(u.UnitsDispensed30d,0) / 30 AS AvgDailyUsage30d,
+    CASE WHEN s.UsableQuantity + COALESCE(o.UnitsOnOrder,0) <= s.ReorderPoint THEN 1 ELSE 0 END AS NeedsReorder
+  FROM vw_inventory_summary s
+  JOIN Medication m ON m.MedicationID = s.MedicationID
+  LEFT JOIN vw_units_on_order o ON o.PharmacyID = s.PharmacyID AND o.MedicationID = s.MedicationID
+  LEFT JOIN vw_usage_30d u ON u.PharmacyID = s.PharmacyID AND u.MedicationID = s.MedicationID
+) x;
+
+CREATE OR REPLACE VIEW vw_inventory_turnover AS
+SELECT
+  s.PharmacyID,
+  s.MedicationID,
+  s.DisplayName,
+  s.InventoryValue,
+  COALESCE(u.UnitsDispensed30d,0) AS UnitsDispensed30d,
+  COALESCE(u.CostDispensed30d,0) AS CostDispensed30d,
+  -- Usable units divided by the average units dispensed per day; empty when nothing was dispensed.
+  CASE WHEN COALESCE(u.UnitsDispensed30d,0) > 0
+       THEN s.UsableQuantity / (u.UnitsDispensed30d / 30) END AS DaysOfSupply,
+  -- Cost dispensed in 30 days, annualized, over the current inventory value; empty when the value is 0.
+  CASE WHEN s.InventoryValue > 0
+       THEN COALESCE(u.CostDispensed30d,0) * 365 / 30 / s.InventoryValue END AS AnnualizedTurnover
+FROM vw_inventory_summary s
+LEFT JOIN vw_usage_30d u ON u.PharmacyID = s.PharmacyID AND u.MedicationID = s.MedicationID;
+
+CREATE OR REPLACE VIEW vw_transaction_detail AS
+SELECT
+  t.TransactionID,
+  t.BatchID,
+  b.LotNumber,
+  b.MedicationID,
+  b.PharmacyID,
+  t.TransactionType,
+  t.QuantityChange,
+  t.TransactionTimestamp,
+  t.RxNumber,
+  t.EmployeeID,
+  b.UnitCost,
+  t.QuantityChange * b.UnitCost AS ValueChange
+FROM InventoryTransaction t
+JOIN InventoryBatch b ON b.BatchID = t.BatchID;
+
+CREATE OR REPLACE VIEW vw_receipt_item_units AS
+SELECT
+  ri.ReceiptItemID,
+  ri.ReceiptID,
+  ri.POItemID,
+  poi.MedicationID,
+  ri.PackagesReceived,
+  poi.PackageSize,
+  ri.PackagesReceived * poi.PackageSize AS UnitsReceived
+FROM ReceiptItem ri
+JOIN PurchaseOrderItem poi ON poi.POItemID = ri.POItemID;
 
 DELIMITER $$
 
