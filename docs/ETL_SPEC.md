@@ -390,6 +390,12 @@ The code is in `scripts/workbook_etl/` (`mapping.py`, `convert.py`, `validate.py
 tests in `tests/etl/` damage a small valid workbook once per rule and check that the rule fires, and
 they check the real workbook when it is present in `data/`.
 
+The importer is tested end to end in `tests/db/test_importer.py` (load, repeat, conflicts, reconciliation, command
+line) and `tests/db/test_importer_edges.py` (TEST-02): damaged or missing files, how Excel cells are read (blank
+rows, numbers or dates stored as text, spaces around keys, key case), empty scenario sheet, a load interrupted
+after the parent tables, a failure in any table rolling back everything, two importers at once, and re-importing
+into a database the application has already used.
+
 Result on `Hinkle_Pharmacy_Synthetic_Dataset.xlsx`: **accepted**, 0 rejects, 2 warnings (W-03, the two open
 order lines).
 
