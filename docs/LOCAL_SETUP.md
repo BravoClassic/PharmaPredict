@@ -171,7 +171,7 @@ schema is already in place with `alembic stamp head`.
 
 - MySQL schema (logical model v1.0): tables, keys, constraints, views, trigger and table comments.
 - Alembic baseline migration, with downgrade, and a test that keeps it equal to `db/schema.sql`.
-- Append-only, concurrency-safe stock ledger, receiving rules, FEFO queue, an atomic FEFO dispense procedure and usable-stock reporting (migrations `0002` to `0006`).
+- Append-only, concurrency-safe stock ledger, receiving rules, FEFO queue, an atomic FEFO dispense procedure and usable-stock reporting and the reporting views for purchase order status, on-order units, reorder suggestions and turnover (migrations `0002` to `0007`).
 - The backend runs against the database (`python -m app stock`, `fefo MED008`, `dispense ...`), with integration tests in `tests/db/test_backend_integration.py`.
 - Constraint test suite (`tests/db/`) and the generated data dictionary (`docs/DATA_DICTIONARY.md`).
 - Workbook profile (`scripts/profile_workbook.py`) and workbook validator (`scripts/validate_workbook.py`).
