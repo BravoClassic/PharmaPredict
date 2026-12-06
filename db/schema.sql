@@ -254,6 +254,13 @@ LEFT JOIN InventoryTransaction t ON t.BatchID = b.BatchID
 GROUP BY
   b.BatchID,b.MedicationID,b.PharmacyID,b.LotNumber,b.ExpirationDate,b.UnitCost;
 
+-- The source fixture is historical (2015–2016). For repeatable demos and tests,
+-- "now" is the latest transaction timestamp in the loaded fixture. A production
+-- deployment can replace this view with CURRENT_TIMESTAMP().
+CREATE OR REPLACE VIEW vw_reference_clock AS
+SELECT COALESCE(MAX(TransactionTimestamp), CURRENT_TIMESTAMP()) AS AsOfTimestamp
+FROM InventoryTransaction;
+
 CREATE OR REPLACE VIEW vw_inventory_summary AS
 SELECT
   pm.PharmacyID,
@@ -263,22 +270,24 @@ SELECT
   pm.TargetDaysOnHand,
   COALESCE(SUM(bb.QuantityOnHand),0) AS QuantityOnHand,
   COALESCE(SUM(bb.InventoryValue),0) AS InventoryValue,
-  MIN(CASE WHEN bb.QuantityOnHand > 0 THEN bb.ExpirationDate END) AS EarliestActiveExpiration
+  -- Earliest expiration among the lots that can still be dispensed (not expired, with stock).
+  MIN(CASE WHEN bb.QuantityOnHand > 0 AND bb.ExpirationDate > DATE(c.AsOfTimestamp)
+           THEN bb.ExpirationDate END) AS EarliestActiveExpiration,
+  -- QuantityOnHand = UsableQuantity + ExpiredQuantity. Expired stock stays in the balance until it is
+  -- written off, but it cannot be dispensed, so it must not hide a shortage.
+  COALESCE(SUM(CASE WHEN bb.QuantityOnHand > 0 AND bb.ExpirationDate > DATE(c.AsOfTimestamp)
+                    THEN bb.QuantityOnHand END),0) AS UsableQuantity,
+  COALESCE(SUM(CASE WHEN bb.QuantityOnHand > 0 AND bb.ExpirationDate <= DATE(c.AsOfTimestamp)
+                    THEN bb.QuantityOnHand END),0) AS ExpiredQuantity
 FROM PharmacyMedication pm
 JOIN Medication m ON m.MedicationID = pm.MedicationID
+CROSS JOIN vw_reference_clock c
 LEFT JOIN vw_batch_balance bb
   ON bb.PharmacyID = pm.PharmacyID
  AND bb.MedicationID = pm.MedicationID
 GROUP BY
   pm.PharmacyID,m.MedicationID,m.DisplayName,
   pm.ReorderPoint,pm.TargetDaysOnHand;
-
--- The source fixture is historical (2015–2016). For repeatable demos and tests,
--- "now" is the latest transaction timestamp in the loaded fixture. A production
--- deployment can replace this view with CURRENT_TIMESTAMP().
-CREATE OR REPLACE VIEW vw_reference_clock AS
-SELECT COALESCE(MAX(TransactionTimestamp), CURRENT_TIMESTAMP()) AS AsOfTimestamp
-FROM InventoryTransaction;
 
 CREATE OR REPLACE VIEW vw_fefo_eligible AS
 SELECT
@@ -366,7 +375,9 @@ FROM vw_inventory_summary s
 LEFT JOIN vw_units_on_order o
   ON o.PharmacyID = s.PharmacyID
  AND o.MedicationID = s.MedicationID
-WHERE s.QuantityOnHand <= s.ReorderPoint;
+-- Only usable stock counts: expired units cannot be dispensed. Units already on order are shown but
+-- not yet part of the comparison.
+WHERE s.UsableQuantity <= s.ReorderPoint;
 
 DELIMITER $$
 

@@ -50,14 +50,14 @@ CHECK_DESCRIPTIONS = {
 
 VIEW_DESCRIPTIONS = {
     "vw_batch_balance": "Quantity on hand and value per lot: the signed sum of its ledger movements.",
-    "vw_inventory_summary": "Totals per pharmacy and medication, with the reorder policy and earliest active expiration.",
+    "vw_inventory_summary": "Totals per pharmacy and medication, with the reorder policy. QuantityOnHand is split into UsableQuantity (lots not expired at the reference time) and ExpiredQuantity; EarliestActiveExpiration only looks at usable lots.",
     "vw_reference_clock": "The reference time for the historical fixture: the latest ledger timestamp (current time when the ledger is empty).",
     "vw_fefo_eligible": "Lots with a positive balance that have not expired at the reference time. Candidates for first-expired-first-out dispensing.",
     "vw_fefo_queue": "The FEFO queue: eligible lots per pharmacy and medication, with FefoRank (expiration date, then received date, then lot id), the units ahead of each lot, the running total and the days to expiry. Expired and empty lots are not in it.",
     "vw_expiring_60d": "Eligible lots that expire within 60 days of the reference time.",
     "vw_po_status": "Per order line: packages ordered, packages received and status (OPEN, PARTIAL or RECEIVED).",
     "vw_units_on_order": "Inventory units still expected per pharmacy and medication (ordered minus received, times package size).",
-    "vw_low_stock": "Inventory summary rows at or below the reorder point, with the units on order.",
+    "vw_low_stock": "Inventory summary rows whose usable stock is at or below the reorder point, with the units on order (shown, not yet part of the comparison). Expired units do not count.",
 }
 
 ROUTINE_DESCRIPTIONS = {
