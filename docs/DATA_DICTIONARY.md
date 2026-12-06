@@ -306,8 +306,9 @@ Constraints and indexes:
 - **Foreign key `fk_txn_employee`:** (EmployeeID) references `Employee` (EmployeeID); on delete no action, on update no action
 - **Foreign key `fk_txn_type`:** (TransactionType) references `TransactionType` (TransactionType); on delete no action, on update no action
 - **Check `ck_inventory_txn_nonzero`:** A ledger movement always changes the balance (never zero). Rule: `(QuantityChange <> 0)`
-- **Index `ix_txn_batch_time`:** (BatchID, TransactionTimestamp)
+- **Index `ix_txn_batch_time_qty`:** (BatchID, TransactionTimestamp, QuantityChange)
 - **Index `ix_txn_rx`:** (RxNumber)
+- **Index `ix_txn_time`:** (TransactionTimestamp)
 - **Index `ix_txn_type_time`:** (TransactionType, TransactionTimestamp)
 
 ## 3. Reference data

@@ -212,7 +212,9 @@ CREATE TABLE InventoryTransaction (
     FOREIGN KEY (TransactionType) REFERENCES TransactionType(TransactionType),
   CONSTRAINT fk_txn_employee
     FOREIGN KEY (EmployeeID) REFERENCES Employee(EmployeeID),
-  INDEX ix_txn_batch_time (BatchID, TransactionTimestamp),
+  -- Includes QuantityChange so the balance of a lot is read from the index alone (DB-08).
+  INDEX ix_txn_batch_time_qty (BatchID, TransactionTimestamp, QuantityChange),
+  INDEX ix_txn_time (TransactionTimestamp),
   INDEX ix_txn_type_time (TransactionType, TransactionTimestamp),
   INDEX ix_txn_rx (RxNumber)
 ) ENGINE=InnoDB COMMENT='Signed inventory ledger. The balance of a batch is the sum of its QuantityChange values. Append-only by design. Source: sheet Inventory_Transaction.';
