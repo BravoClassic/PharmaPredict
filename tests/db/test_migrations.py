@@ -141,6 +141,15 @@ def views_of(url, name):
     return views
 
 
+def summary_columns(url, name):
+    engine = create_engine(url)
+    with engine.connect() as conn:
+        cols = conn.execute(text("SELECT column_name FROM information_schema.columns WHERE table_schema = :db "
+                                 "AND table_name = 'vw_inventory_summary'"), {"db": name}).scalars().all()
+    engine.dispose()
+    return cols
+
+
 LEDGER = ["trg_inventory_transaction_no_delete", "trg_inventory_transaction_no_update"]
 RECEIVING = ["trg_inventory_batch_lineage_ins", "trg_inventory_batch_lineage_upd",
              "trg_receipt_item_check_ins", "trg_receipt_item_check_upd"]
@@ -156,6 +165,11 @@ def test_each_migration_can_be_undone_and_redone_one_step_at_a_time(scratch):
     assert triggers == sorted(RECEIVING + LEDGER + [MOVEMENT])
     assert routines == ["sp_check_batch_lineage", "sp_check_receipt_line", "sp_dispense_fefo"]
     assert "FOR UPDATE" in body and "RECEIPT movement" in body
+
+    command.downgrade(config, "0005")  # undoes the usable-stock columns
+    assert "UsableQuantity" not in summary_columns(url, FROM_ALEMBIC)
+    command.upgrade(config, "head")
+    assert "UsableQuantity" in summary_columns(url, FROM_ALEMBIC)
 
     command.downgrade(config, "0004")  # undoes the FEFO queue and the dispense procedure
     triggers, routines, body = schema_objects(url, FROM_ALEMBIC)
