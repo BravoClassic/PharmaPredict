@@ -225,3 +225,15 @@ def test_receipt_item_units_multiply_packages_by_the_package_size(conn, world):
         "SELECT ReceiptItemID, PackagesReceived, PackageSize, UnitsReceived FROM vw_receipt_item_units "
         "WHERE ReceiptItemID IN ('ZCS','ZC11','ZC21')"))}
     assert rows == {"ZCS": (1, 10, 10), "ZC11": (3, 10, 30), "ZC21": (2, 10, 20)}
+
+
+def test_below_the_reorder_point_ignores_the_units_on_order(conn, world):
+    """Usable 1300, on order 110: at a reorder point of 1350 the stock is below it, yet the order covers the gap."""
+    set_policy(conn, world, 1350, 30)
+    below, needs = one(conn, "SELECT BelowReorderPoint, NeedsReorder FROM vw_reorder_suggestion "
+                             "WHERE PharmacyID = :p AND MedicationID = :m", p=world["ph"], m=world["med"])
+    assert (int(below), int(needs)) == (1, 0)
+    set_policy(conn, world, 1299, 30)
+    below, _ = one(conn, "SELECT BelowReorderPoint, NeedsReorder FROM vw_reorder_suggestion "
+                         "WHERE PharmacyID = :p AND MedicationID = :m", p=world["ph"], m=world["med"])
+    assert int(below) == 0

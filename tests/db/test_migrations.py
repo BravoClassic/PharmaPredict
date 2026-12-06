@@ -170,6 +170,11 @@ def test_each_migration_can_be_undone_and_redone_one_step_at_a_time(scratch):
     assert routines == ["sp_check_batch_lineage", "sp_check_receipt_line", "sp_dispense_fefo"]
     assert "FOR UPDATE" in body and "RECEIPT movement" in body
 
+    command.downgrade(config, "0007")  # undoes BelowReorderPoint
+    assert "BelowReorderPoint" not in view_columns(url, FROM_ALEMBIC, "vw_reorder_suggestion")
+    command.upgrade(config, "head")
+    assert "BelowReorderPoint" in view_columns(url, FROM_ALEMBIC, "vw_reorder_suggestion")
+
     command.downgrade(config, "0006")  # undoes the reporting views
     views = views_of(url, FROM_ALEMBIC)
     assert "vw_reorder_suggestion" not in views and "vw_po_line_status" not in views
