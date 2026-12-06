@@ -101,7 +101,7 @@ def test_baseline_migration_equals_schema_sql(scratch):
 
     expected = snapshot(scratch[FROM_SQL], FROM_SQL)
     actual = snapshot(scratch[FROM_ALEMBIC], FROM_ALEMBIC)
-    assert len(expected["tables"]) == 23  # 14 tables and 9 views: guards against an empty comparison
+    assert len(expected["tables"]) == 29  # 14 tables and 15 views: guards against an empty comparison
     for part in expected:
         assert actual[part] == expected[part], f"the migration differs from schema.sql in: {part}"
 
@@ -141,13 +141,17 @@ def views_of(url, name):
     return views
 
 
-def summary_columns(url, name):
+def view_columns(url, name, view):
     engine = create_engine(url)
     with engine.connect() as conn:
         cols = conn.execute(text("SELECT column_name FROM information_schema.columns WHERE table_schema = :db "
-                                 "AND table_name = 'vw_inventory_summary'"), {"db": name}).scalars().all()
+                                 "AND table_name = :v"), {"db": name, "v": view}).scalars().all()
     engine.dispose()
     return cols
+
+
+def summary_columns(url, name):
+    return view_columns(url, name, "vw_inventory_summary")
 
 
 LEDGER = ["trg_inventory_transaction_no_delete", "trg_inventory_transaction_no_update"]
@@ -165,6 +169,11 @@ def test_each_migration_can_be_undone_and_redone_one_step_at_a_time(scratch):
     assert triggers == sorted(RECEIVING + LEDGER + [MOVEMENT])
     assert routines == ["sp_check_batch_lineage", "sp_check_receipt_line", "sp_dispense_fefo"]
     assert "FOR UPDATE" in body and "RECEIPT movement" in body
+
+    command.downgrade(config, "0006")  # undoes the reporting views
+    views = views_of(url, FROM_ALEMBIC)
+    assert "vw_reorder_suggestion" not in views and "vw_po_line_status" not in views
+    assert "PackagesOutstanding" not in view_columns(url, FROM_ALEMBIC, "vw_po_status")  # per line again
 
     command.downgrade(config, "0005")  # undoes the usable-stock columns
     assert "UsableQuantity" not in summary_columns(url, FROM_ALEMBIC)
