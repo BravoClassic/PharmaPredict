@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal, ROUND_CEILING
 from math import ceil
 
@@ -42,7 +43,7 @@ class ReportingService:
         as_of = self.session.scalar(text("SELECT AsOfTimestamp FROM vw_reference_clock"))
         if as_of is None:
             raise RuntimeError("database reference clock is unavailable")
-        cutoff = as_of.date() + __import__("datetime").timedelta(days=days)
+        cutoff = as_of.date() + timedelta(days=days)
         rows = self.session.execute(
             text(
                 """SELECT q.BatchID,q.MedicationID,m.DisplayName,q.LotNumber,
