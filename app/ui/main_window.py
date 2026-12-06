@@ -16,6 +16,7 @@ from app.db import run_with_retry, session_scope
 from app.repositories import InventoryRepository
 from app.reporting import ReportingService
 from app.services import InsufficientStockError, InventoryService
+from app.ui.procurement import ProcurementPage
 
 PHARMACY_ID = "LOC001"
 
@@ -296,15 +297,16 @@ class MainWindow(QMainWindow):
         self.resize(1200,780)
 
         self.nav=QListWidget()
-        self.nav.addItems(["Inventory","Dispense","Adjustment","Reports"])
+        self.nav.addItems(["Inventory","Dispense","Adjustment","Purchasing & Receiving","Reports"])
         self.nav.setFixedWidth(190)
 
         self.stack=QStackedWidget()
         self.inventory=InventoryPage(factory)
         self.dispense=DispensePage(factory,self.inventory.refresh)
         self.adjust=AdjustmentPage(factory,self.inventory.refresh)
+        self.procurement=ProcurementPage(factory,self.inventory.refresh)
         self.reports=ReportsPage(factory)
-        for page in [self.inventory,self.dispense,self.adjust,self.reports]:
+        for page in [self.inventory,self.dispense,self.adjust,self.procurement,self.reports]:
             self.stack.addWidget(page)
 
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
