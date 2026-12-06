@@ -223,7 +223,7 @@ erDiagram
 | `vw_units_on_order` | valid on-order units per pharmacy and medication (stale back-orders ignored) |
 | `vw_low_stock` | summary rows whose usable stock plus valid on-order units is at or below the reorder point |
 | `vw_usage_30d` | units and cost dispensed in the last 30 days |
-| `vw_reorder_suggestion` | suggested packages to reach the target days on hand (a proposal, needs approval) |
+| `vw_reorder_suggestion` | suggested packages to reach the target days on hand (a proposal, needs approval); also flags usable stock below the reorder point |
 | `vw_inventory_turnover` | value, days of supply and annualized turnover per medication |
 | `vw_transaction_detail` | each ledger movement valued at its lot cost |
 | `vw_receipt_item_units` | each received item in inventory units |
