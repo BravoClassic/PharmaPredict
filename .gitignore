@@ -20,6 +20,8 @@ dist/
 /data/*.xls
 /data/*.csv
 !/data/.gitkeep
+# Database backups contain every row; never commit them
+/backups/
 # Local ML models and credentials
 /models/
 *.pem

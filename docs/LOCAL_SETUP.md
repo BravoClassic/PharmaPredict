@@ -1,5 +1,7 @@
 # Local setup
 
+Backup, restore and installation checks: see `docs/DB_INSTALL_BACKUP_RECOVERY.md`.
+
 How to get a working PharmaPredict database on your machine, starting from nothing. The steps
 below were run end to end on a clean machine state: a fresh MySQL server, the migration, and the
 full test suite.
