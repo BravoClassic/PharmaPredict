@@ -1,7 +1,7 @@
 # Presentation day checklist (December 8)
 
 One page for both presenters. Full demo steps: `docs/DEMO_RUNBOOK.md`. Slides: `docs/report/PharmaPredict_Phase_III_Presentation.pptx`.
-Daniel Cardona presents slides 1 to 12 (and 23, 24); Dare Akinpelu presents slides 13 to 21; both share 22, 25 and 26.
+Daniel Cardona presents slides 1 to 12 (and 25, 26); Dare Akinpelu presents slides 13 to 23; both share 24, 27 and 28.
 
 ## The evening before
 
@@ -37,10 +37,10 @@ Daniel Cardona presents slides 1 to 12 (and 23, 24); Dare Akinpelu presents slid
 | 0 to 3 | Daniel | Problem and goals (slides 1 to 5) |
 | 3 to 9 | Daniel | Data model and the ledger idea (slides 6 to 8) |
 | 9 to 17 | Daniel | Rules inside the database, live (slides 9 to 12) |
-| 17 to 32 | Dare | The application, live: dashboard, inventory, medications, dispense, adjustment, purchase order and receipt (slides 13 to 19) |
-| 32 to 37 | Dare | Reports and alerts, people stay in control (slides 20, 21) |
-| 37 to 41 | Both | Tests, performance, backup and recovery (slides 22 to 24) |
-| 41 to 45 | Both | Limits, next steps, questions (slides 25, 26) |
+| 17 to 32 | Dare | The application, live: dashboard, inventory, medications, dispense, adjustment, purchase order and receipt, orders and expiry (slides 13 to 21) |
+| 32 to 37 | Dare | Reports and alerts, people stay in control (slides 22, 23) |
+| 37 to 41 | Both | Tests, performance, backup and recovery (slides 24 to 26) |
+| 41 to 45 | Both | Limits, next steps, questions (slides 27, 28) |
 
 - Say the key message of each part first, then show it.
 - Dispense **MED008**, quantity 1, any prescription number. Say that the application asks for confirmation.
