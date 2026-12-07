@@ -42,24 +42,34 @@ def main() -> int:
         shots.append(path.name)
 
     window.nav.setCurrentRow(0)
+    window.dashboard.refresh()
+    snap("00-dashboard")
+
+    window.nav.setCurrentRow(1)
     window.inventory.refresh()
     snap("01-inventory")
 
-    window.nav.setCurrentRow(1)
+    window.nav.setCurrentRow(2)
+    window.catalog.search.setText("")
+    window.catalog.load_medications()
+    window.catalog.medications.selectRow(0)
+    snap("09-medications-and-lots")
+
+    window.nav.setCurrentRow(3)
     window.dispense.medication.setText("MED008")
     window.dispense.rx.setText("RX-DEMO-0001")
     window.dispense.quantity.setValue(25)
     window.dispense.load_fefo()
     snap("02-dispense-fefo")
 
-    window.nav.setCurrentRow(2)
+    window.nav.setCurrentRow(4)
     window.adjust.batch.setText("BAT00471")
     snap("03-adjustment")
 
-    window.nav.setCurrentRow(3)
+    window.nav.setCurrentRow(5)
     snap("04-purchasing-receiving")
 
-    window.nav.setCurrentRow(4)
+    window.nav.setCurrentRow(6)
     for name, action in (("05-report-low-stock", window.reports.low_stock), ("06-report-expiring", window.reports.expiring),
                          ("07-report-valuation", window.reports.valuation), ("08-report-history", window.reports.history)):
         action()

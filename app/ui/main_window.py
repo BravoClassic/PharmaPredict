@@ -16,6 +16,7 @@ from app.db import run_with_retry, session_scope
 from app.repositories import InventoryRepository
 from app.reporting import ReportingService
 from app.services import InsufficientStockError, InventoryService
+from app.ui.dashboard import CatalogPage, DashboardPage
 from app.ui.procurement import ProcurementPage
 
 PHARMACY_ID = "LOC001"
@@ -207,6 +208,9 @@ class ReportsPage(QWidget):
         self.current_headers=[]
         self.current_rows=[]
         self.table=QTableWidget()
+        self.filter=QLineEdit()
+        self.filter.setPlaceholderText("Filter rows")
+        self.filter.textChanged.connect(self.apply_filter)
 
         low=QPushButton("Low stock / reorder")
         low.clicked.connect(self.low_stock)
@@ -223,6 +227,7 @@ class ReportsPage(QWidget):
         for b in [low,exp,val,hist,export]:
             buttons.addWidget(b)
         buttons.addStretch()
+        buttons.addWidget(self.filter)
 
         layout=QVBoxLayout(self)
         title=QLabel("Reports"); title.setStyleSheet("font-size:22px;font-weight:600;")
@@ -239,6 +244,13 @@ class ReportsPage(QWidget):
             for c,key in enumerate(headers):
                 self.table.setItem(r,c,cell(row.get(key,"")))
         self.table.resizeColumnsToContents()
+        self.apply_filter()
+
+    def apply_filter(self):
+        needle=self.filter.text().strip().lower()
+        for r in range(self.table.rowCount()):
+            text=" ".join((self.table.item(r,c).text() if self.table.item(r,c) else "") for c in range(self.table.columnCount())).lower()
+            self.table.setRowHidden(r,bool(needle) and needle not in text)
 
     def low_stock(self):
         try:
@@ -309,16 +321,22 @@ class MainWindow(QMainWindow):
         self.resize(1200,780)
 
         self.nav=QListWidget()
-        self.nav.addItems(["Inventory","Dispense","Adjustment","Purchasing & Receiving","Reports"])
+        self.nav.addItems(["Dashboard","Inventory","Medications","Dispense","Adjustment","Purchasing & Receiving","Reports"])
         self.nav.setFixedWidth(190)
 
         self.stack=QStackedWidget()
         self.inventory=InventoryPage(factory)
-        self.dispense=DispensePage(factory,self.inventory.refresh)
-        self.adjust=AdjustmentPage(factory,self.inventory.refresh)
-        self.procurement=ProcurementPage(factory,self.inventory.refresh)
+        self.dashboard=DashboardPage(factory)
+        self.catalog=CatalogPage(factory)
+
+        def refresh_all():
+            self.inventory.refresh(); self.dashboard.refresh(); self.catalog.load_medications()
+
+        self.dispense=DispensePage(factory,refresh_all)
+        self.adjust=AdjustmentPage(factory,refresh_all)
+        self.procurement=ProcurementPage(factory,refresh_all)
         self.reports=ReportsPage(factory)
-        for page in [self.inventory,self.dispense,self.adjust,self.procurement,self.reports]:
+        for page in [self.dashboard,self.inventory,self.catalog,self.dispense,self.adjust,self.procurement,self.reports]:
             self.stack.addWidget(page)
 
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
