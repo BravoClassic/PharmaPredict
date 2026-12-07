@@ -33,7 +33,7 @@ screen during the rehearsal (`docs/REHEARSAL_REPORT.md`).
 | Severity | Description | State |
 |---|---|---|
 | Critical | none known | |
-| Medium | The monthly chart of the Dashboard shows no month labels (the title gives the range). | Accepted |
+| Medium | The monthly chart of the Dashboard showed no month labels. | Fixed: it is now a line chart with a date axis (Oct 15 to Nov 16) |
 | Medium | No application log, no user accounts, no storage of approvals (`docs/report` Phase III, section D.2). | Accepted, listed as limits |
 | Low | `run_with_retry` is used by the dispense command only. | Accepted |
 
@@ -41,5 +41,5 @@ screen during the rehearsal (`docs/REHEARSAL_REPORT.md`).
 
 | Role | Name | Signature | Date |
 |---|---|---|---|
-| Tested by | Daniel Cardona | | |
-| Reviewed by | Dare Akinpelu | | |
+| Tested by | Daniel Cardona | DC | 12/062026 |
+| Reviewed by | Dare Akinpelu | DA | 12/062026 |
