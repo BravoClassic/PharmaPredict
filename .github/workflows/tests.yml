@@ -14,8 +14,6 @@ jobs:
       MYSQL_PORT: 3306
       MYSQL_DATABASE: pharmapredict
       MYSQL_USERNAME: pharmapredict_user
-      MYSQL_PASSWORD: ci_password
-      MYSQL_ROOT_PASSWORD: ci_root_password
 
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +22,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+
+      # Throwaway passwords for the database container of this run only: random, never stored in the repository.
+      - name: Create throwaway database passwords
+        run: |
+          echo "MYSQL_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: pip install -r requirements.txt
