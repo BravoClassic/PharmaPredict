@@ -1,6 +1,6 @@
 # PharmaPredict user guide (DEP-03)
 
-How to start the desktop application and use its seven screens. For a first installation of the database see
+How to start the desktop application and use its nine screens. For a first installation of the database see
 `docs/LOCAL_SETUP.md`; for backups see `docs/DB_INSTALL_BACKUP_RECOVERY.md`.
 
 ## 1. Before you start
@@ -30,12 +30,14 @@ If the window does not appear, look for the Python icon in the Dock. The same in
 
 | Screen | What it is for | Writes data? |
 |---|---|---|
-| Dashboard | Key figures, two charts and the advisory alerts. | No |
+| Dashboard | Key figures, three charts and the advisory alerts. *Create order for the selected alert* opens a proposed order. | No |
 | Inventory | Stock, reorder point, value and earliest expiration of each medication. | No |
 | Medications | Search the catalog; the lots of the selected medication, with status. | No |
 | Dispense | FEFO list of lots and dispensing by prescription. | **Yes**, after a confirmation |
 | Adjustment | A signed change to one lot. | **Yes**, after a confirmation |
 | Purchasing & Receiving | Create a purchase order and receive it against its line. | **Yes**, after a confirmation |
+| Orders | Every purchase order with its lines; *Receive this line* opens Purchasing & Receiving filled in. | No |
+| Expiry | Expired lots and lots that expire in 60 days; *Write off selected lot* posts an EXPIRATION movement. | **Yes**, after a confirmation |
 | Reports | Low stock, expiring lots, valuation, transaction history, order status, turnover, filter and CSV export. | No |
 
 ## 4. Help inside the application
@@ -46,6 +48,10 @@ If the window does not appear, look for the Python icon in the Dock. The same in
 - **Orange rows** in Inventory (and orange cards in the Dashboard) mean attention is needed: at or below the reorder point.
 - In **Medications**, select a medication and press *Dispense this medication*, or select a lot and press *Adjust the
   selected lot*. The next screen opens with the data already filled in.
+- **Click a column title** to sort a table; click again to reverse. Numbers have thousands separators and are right-aligned.
+- **Dates** are chosen with a calendar. **IDs auto-complete**: type part of a name or an ID and pick from the list.
+- **Ctrl+1 to Ctrl+9** (Cmd on a Mac) open the nine screens. The **Help** menu has this guide, the shortcuts and an About box. The status bar shows the database and the reference date of the data.
+- In **Medications**, the tab *Ledger of the selected lot* shows every movement with the balance after it.
 - **Reports** now also include *Order status* and *Turnover*.
 
 ## 5. Common tasks
@@ -60,6 +66,12 @@ negative quantity and the employee, and confirm. A change that would make the ba
 **Order and receive.** In Purchasing & Receiving create a one-line order (medication, packages, unit cost). The screen
 returns the order ID and the line ID. Receive against that exact line with a new lot number and a future expiration date.
 Ordered stock is not available until it is received. A receipt cannot exceed the packages ordered.
+
+**Order from an alert.** In the Dashboard select a LOW_STOCK alert and press *Create order for the selected alert*. Purchasing & Receiving opens with supplier, packages, cost and dates proposed. Nothing is created until you press *Confirm & create PO*.
+
+**Receive from the list.** In Orders select an order and a line and press *Receive this line*; enter the lot number and the expiration date and confirm.
+
+**Write off expired stock.** In Expiry select an expired lot and press *Write off selected lot*. After the confirmation the whole balance of the lot leaves the stock as an EXPIRATION movement.
 
 **Reports.** Press a report button, type in *Filter rows* to narrow it, and press *Export CSV* to save what is shown.
 
@@ -93,3 +105,7 @@ docker exec pharmapredict-mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD"
 | The Dashboard says "Database unavailable" | Same as above, then press *Refresh*. |
 | `required variable MYSQL_ROOT_PASSWORD is missing` | You ran `docker compose`. Do not: see section 1. |
 | The window is slow to appear | The first start loads the Qt libraries; wait a few seconds. |
+
+## 8. Presenting the application
+
+For a timed demonstration script with the expected figures and a checklist of every feature, see `docs/DEMO_RUNBOOK.md`.

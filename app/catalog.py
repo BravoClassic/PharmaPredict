@@ -53,6 +53,93 @@ class CatalogService:
         return [dict(r) for r in rows]
 
 
+    def lot_ledger(self, batch_id: str) -> list[dict]:
+        """Every movement of one lot with the balance after it: the explanation of the lot's stock."""
+        rows = self.session.execute(
+            text(
+                """SELECT t.TransactionTimestamp, t.TransactionType, t.QuantityChange,
+                          CAST(SUM(t.QuantityChange) OVER (ORDER BY t.TransactionTimestamp, t.TransactionID) AS SIGNED) AS BalanceAfter,
+                          t.EmployeeID, t.RxNumber, t.TransactionID
+                   FROM InventoryTransaction t WHERE t.BatchID = :b
+                   ORDER BY t.TransactionTimestamp, t.TransactionID"""
+            ),
+            {"b": batch_id},
+        ).mappings()
+        return [dict(r) for r in rows]
+
+    def order_lines(self, purchase_order_id: str) -> list[dict]:
+        rows = self.session.execute(
+            text(
+                """SELECT l.POItemID, l.MedicationID, m.DisplayName, l.PackagesOrdered, l.PackagesReceived,
+                          l.PackagesOutstanding, l.LineStatus
+                   FROM vw_po_line_status l JOIN Medication m ON m.MedicationID = l.MedicationID
+                   WHERE l.PurchaseOrderID = :po ORDER BY l.POItemID"""
+            ),
+            {"po": purchase_order_id},
+        ).mappings()
+        return [dict(r) for r in rows]
+
+
+class LookupService:
+    """Short lists of IDs with their names, for the auto-complete of the forms."""
+
+    def __init__(self, session: Session):
+        self.session = session
+
+    def _pairs(self, sql: str, **params) -> list[tuple[str, str]]:
+        return [(r[0], r[1]) for r in self.session.execute(text(sql), params)]
+
+    def medications(self) -> list[tuple[str, str]]:
+        return self._pairs("SELECT MedicationID, DisplayName FROM Medication ORDER BY DisplayName")
+
+    def suppliers(self) -> list[tuple[str, str]]:
+        return self._pairs("SELECT SupplierID, SupplierName FROM Supplier ORDER BY SupplierName")
+
+    def employees(self) -> list[tuple[str, str]]:
+        return self._pairs("SELECT EmployeeID, CONCAT(FirstName, ' ', LastName, ', ', Role) FROM Employee ORDER BY EmployeeID")
+
+    def batches(self, pharmacy_id: str) -> list[tuple[str, str]]:
+        """Lots with stock, for the adjustment form."""
+        return self._pairs(
+            """SELECT bb.BatchID, CONCAT(bb.LotNumber, ', ', m.DisplayName, ', ', bb.QuantityOnHand, ' on hand')
+               FROM vw_batch_balance bb JOIN Medication m ON m.MedicationID = bb.MedicationID
+               WHERE bb.PharmacyID = :p AND bb.QuantityOnHand > 0 ORDER BY bb.BatchID""", p=pharmacy_id)
+
+
+class OrderDraftService:
+    """Proposes the fields of a purchase order for a medication (read-only). A person still has to confirm the order."""
+
+    def __init__(self, session: Session):
+        self.session = session
+
+    def draft(self, pharmacy_id: str, medication_id: str) -> dict:
+        from datetime import timedelta
+        from app.reporting import ReportingService
+
+        suggested = next((r for r in ReportingService(self.session).reorder_recommendations(pharmacy_id)
+                          if r.medication_id == medication_id), None)
+        last = self.session.execute(
+            text(
+                """SELECT po.SupplierID, poi.UnitCost, s.StandardLeadTimeDays
+                   FROM PurchaseOrderItem poi JOIN PurchaseOrder po ON po.PurchaseOrderID = poi.PurchaseOrderID
+                   JOIN Supplier s ON s.SupplierID = po.SupplierID
+                   WHERE poi.MedicationID = :m AND po.PharmacyID = :p
+                   ORDER BY po.OrderDate DESC, po.PurchaseOrderID DESC LIMIT 1"""
+            ),
+            {"m": medication_id, "p": pharmacy_id},
+        ).mappings().first()
+        as_of = self.session.scalar(text("SELECT DATE(AsOfTimestamp) FROM vw_reference_clock"))
+        lead = int(last["StandardLeadTimeDays"]) if last else 2
+        return {
+            "medication_id": medication_id,
+            "supplier_id": last["SupplierID"] if last else "",
+            "unit_cost": f"{float(last['UnitCost']):.4f}" if last else "1.0000",
+            "packages": max(suggested.suggested_packages, 1) if suggested else 1,
+            "order_date": as_of,
+            "expected_date": as_of + timedelta(days=max(lead, 1)),
+        }
+
+
 class DashboardService:
     """Key figures, two chart series and the advisory alerts. Never writes."""
 
@@ -90,6 +177,16 @@ class DashboardService:
             {"p": pharmacy_id},
         )
         return [(r[0], int(r[1])) for r in rows]
+
+    def top_usage_30d(self, pharmacy_id: str, n: int = 8) -> list[tuple[str, float]]:
+        rows = self.session.execute(
+            text(
+                """SELECT m.DisplayName, u.UnitsDispensed30d FROM vw_usage_30d u JOIN Medication m ON m.MedicationID = u.MedicationID
+                   WHERE u.PharmacyID = :p ORDER BY u.UnitsDispensed30d DESC LIMIT :n"""
+            ),
+            {"p": pharmacy_id, "n": n},
+        )
+        return [(r[0], float(r[1])) for r in rows]
 
     def alerts(self, pharmacy_id: str) -> list[Advisory]:
         return AdvisoryService(self.session).alerts(pharmacy_id)

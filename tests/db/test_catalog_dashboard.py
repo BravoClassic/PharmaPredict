@@ -5,6 +5,8 @@ not affect them. They are skipped when the workbook is not available.
 """
 import os
 
+from PySide6.QtCore import Qt
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -82,10 +84,10 @@ def window(reference_engine):
     return win
 
 
-def test_the_menu_has_the_seven_screens(window):
+def test_the_menu_has_the_nine_screens(window):
     assert [window.nav.item(i).text().split("  ", 1)[-1] for i in range(window.nav.count())] == [
-        "Dashboard", "Inventory", "Medications", "Dispense", "Adjustment", "Purchasing & Receiving", "Reports"]
-    assert window.stack.count() == 7
+        "Dashboard", "Inventory", "Medications", "Dispense", "Adjustment", "Purchasing & Receiving", "Orders", "Expiry", "Reports"]
+    assert window.stack.count() == 9
 
 
 def test_the_dashboard_shows_the_key_figures_and_alerts(window):
@@ -167,11 +169,129 @@ def test_the_new_reports_fill_the_table(window):
     assert window.reports.table.rowCount() == 60
 
 
-def test_refreshing_the_dashboard_keeps_the_same_two_charts_filled_with_the_data(window):
+def test_refreshing_the_dashboard_keeps_the_same_three_charts_filled_with_the_data(window):
     dash = window.dashboard
-    charts = (dash.top_chart, dash.month_chart)
+    charts = (dash.top_chart, dash.month_chart, dash.usage_chart)
     for _ in range(3):
         dash.refresh()
-    assert (dash.top_chart, dash.month_chart) == charts and dash.charts.count() == 2  # no widget is replaced
-    assert [len(c.chart().series()) for c in charts] == [1, 1]
-    assert [c.chart().series()[0].barSets()[0].count() for c in charts] == [8, 14]
+    assert (dash.top_chart, dash.month_chart, dash.usage_chart) == charts and dash.charts.count() == 3  # no widget is replaced
+    assert [len(c.chart().series()) for c in charts] == [1, 1, 1]
+    assert [c.chart().series()[0].barSets()[0].count() for c in (charts[0], charts[2])] == [8, 8]
+    assert charts[1].chart().series()[0].count() == 14  # a point for each month
+
+
+# ---------------------------------------------------------------- improvements: lookups, drafts, ledger, sorting, write-off
+def test_the_lot_ledger_ends_with_the_balance_of_the_lot(session):
+    svc = CatalogService(session)
+    med = svc.medications(PHARMACY)[0]["MedicationID"]
+    for lot in svc.lots(PHARMACY, med)[:5]:
+        ledger = svc.lot_ledger(lot["BatchID"])
+        assert ledger and int(ledger[-1]["BalanceAfter"]) == int(lot["QuantityOnHand"])
+
+
+def test_the_lookups_list_ids_with_names(session):
+    from app.catalog import LookupService
+
+    look = LookupService(session)
+    assert len(look.medications()) == 60
+    assert any(i == "MED008" for i, _ in look.medications())
+    assert look.suppliers() and look.employees() and look.batches(PHARMACY)
+
+
+def test_the_order_draft_proposes_a_supplier_packages_and_dates(session):
+    from app.catalog import OrderDraftService
+
+    draft = OrderDraftService(session).draft(PHARMACY, "MED033")
+    assert draft["supplier_id"] and draft["packages"] >= 1 and draft["expected_date"] >= draft["order_date"]
+
+
+def test_the_usage_series_is_ordered(session):
+    top = DashboardService(session).top_usage_30d(PHARMACY, 8)
+    assert len(top) == 8 and [v for _, v in top] == sorted((v for _, v in top), reverse=True)
+
+
+def test_numbers_sort_by_value_and_dates_pick_with_a_calendar(window):
+    from app.ui.widgets import cell, date_edit
+
+    assert cell(1234).text() == "1,234" and cell(1234).textAlignment() & Qt.AlignmentFlag.AlignRight
+    assert cell(1234.5, "money").text() == "$1,234.50"
+    assert cell(9) < cell(10)  # numeric, not alphabetical
+    assert date_edit("2016-11-07").text() == "2016-11-07"
+    assert window.procurement.order_date.text() == window.procurement.order_date.text().strip()
+
+
+def test_sorting_a_column_keeps_the_selected_medication_correct(window):
+    cat = window.catalog
+    cat.medications.sortItems(5, Qt.SortOrder.DescendingOrder)  # by units on hand
+    cat.medications.selectRow(0)
+    chosen = cat.selected_medication()
+    assert chosen["MedicationID"] == cat.medications.item(0, 0).text()
+    assert cat.lots.rowCount() > 0
+
+
+def test_the_shortcuts_the_help_menu_and_the_status_bar(window):
+    assert window.menuBar().actions()[0].text() == "Help"
+    assert "pharmapredict_reference" in window.connection.text() and "2016-11-07" in window.connection.text()
+    assert window.adjust.batch.completer() is not None and window.dispense.medication.completer() is not None
+
+
+def test_the_orders_screen_lists_orders_and_prefills_a_receipt(window):
+    page = window.orders
+    assert page.orders.rowCount() > 0
+    page.orders.selectRow(0)
+    page.load_lines()
+    assert page.lines.rowCount() > 0
+    got = []
+    page.receive_requested.connect(lambda *a: got.append(a))
+    window.nav.setCurrentRow(6)
+    page.lines.selectRow(0)
+    page.update_buttons()
+    if page.receive.isEnabled():
+        page.request_receive()
+        assert got and window.nav.currentRow() == 5 and window.procurement.receive_po.text() == got[0][0]
+
+
+def test_creating_an_order_from_an_alert_only_prefills_the_form(window):
+    d = window.dashboard
+    before = window.orders.orders.rowCount()
+    for r in range(d.alerts.rowCount()):
+        if d.alerts.item(r, 1).text() == "LOW_STOCK":
+            d.alerts.setCurrentCell(r, 1)
+            break
+    assert d.order_button.isEnabled()
+    d.order_button.click()
+    assert window.nav.currentRow() == 5 and window.procurement.medication.text().startswith("MED")
+    assert int(window.procurement.packages.value()) >= 1
+    assert window.orders.orders.rowCount() == before  # nothing was created
+
+
+def test_the_expiry_screen_with_nothing_expired_says_so(window):
+    assert window.expiry.expired.rowCount() == 0 and "nothing to write off" in window.expiry.empty.text()
+    assert not window.expiry.write_off.isEnabled()
+
+
+# ---------------------------------------------------------------- write-off of expired lots (scratch database)
+def test_an_expired_lot_is_written_off_through_the_ledger(stock):
+    from app.db import make_session_factory, session_scope
+    from app.lifecycle import LifecycleService
+
+    factory = make_session_factory(stock)
+    with session_scope(factory) as s:
+        svc = LifecycleService(s)
+        assert svc.expired_lots(PHARMACY) == []
+        with pytest.raises(ValueError):
+            svc.write_off(batch_id="BAT00001", employee_id="EMP002")  # not expired yet
+    with stock.begin() as conn:
+        conn.execute(text("UPDATE InventoryBatch SET ExpirationDate = '2015-11-01' WHERE BatchID = 'BAT00001'"))
+    with session_scope(factory) as s:
+        svc = LifecycleService(s)
+        assert [r["BatchID"] for r in svc.expired_lots(PHARMACY)] == ["BAT00001"]
+        result = svc.write_off(batch_id="BAT00001", employee_id="EMP002")
+    with Session(stock) as s:
+        assert s.scalar(text("SELECT QuantityOnHand FROM vw_batch_balance WHERE BatchID='BAT00001'")) == 0
+        row = s.execute(text("SELECT TransactionType, QuantityChange FROM InventoryTransaction WHERE BatchID='BAT00001' AND TransactionType='EXPIRATION'")).one()
+        assert (row[0], int(row[1])) == ("EXPIRATION", -70)
+    assert result is not None
+    with session_scope(factory) as s:
+        with pytest.raises(ValueError):
+            LifecycleService(s).write_off(batch_id="BAT00001", employee_id="EMP002")  # nothing left

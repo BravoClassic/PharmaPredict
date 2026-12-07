@@ -8,7 +8,7 @@ Record of starting the application from the repository, run on the development m
 | Schema version | `python -m alembic current` | `0009 (head)` |
 | Dependencies | `pip install -r requirements.txt` (PySide6 6.12.1) | installed |
 | Smoke test | `python scripts/demo_smoke.py` | 60 medications, 93,197 movements, valuation 504,943.70, `SMOKE TEST: PASS` |
-| Application | `python -m app` (and a windowless run for screenshots, `scripts/capture_ui_screenshots.py`) | seven screens load with the real data; 10 screenshots in `docs/img/ui` |
+| Application | `python -m app` (and a windowless run for screenshots, `scripts/capture_ui_screenshots.py`) | nine screens load with the real data; 13 screenshots in `docs/img/ui` |
 | Fallback | `python -m app stock --pharmacy LOC001` | prints the inventory summary |
 | Tests | `python -m pytest -q` | all pass (see `docs/ACCEPTANCE_LOG.md`) |
 

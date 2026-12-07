@@ -70,6 +70,21 @@ def main() -> int:
     snap("04-purchasing-receiving")
 
     window.nav.setCurrentRow(6)
+    window.orders.refresh()
+    window.orders.orders.selectRow(0)
+    snap("10-orders")
+
+    window.nav.setCurrentRow(7)
+    window.expiry.refresh()
+    snap("11-expiry")
+
+    window.nav.setCurrentRow(2)
+    window.catalog.medications.selectRow(0)
+    window.catalog.tabs.setCurrentIndex(1)
+    window.catalog.lots.selectRow(0)
+    snap("12-lot-ledger")
+
+    window.nav.setCurrentRow(8)
     for name, action in (("05-report-low-stock", window.reports.low_stock), ("06-report-expiring", window.reports.expiring),
                          ("07-report-valuation", window.reports.valuation), ("08-report-history", window.reports.history)):
         action()

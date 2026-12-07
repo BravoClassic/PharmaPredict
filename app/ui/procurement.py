@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.db import run_with_retry
+from app.ui.widgets import date_edit
 from app.purchasing import (
     PurchaseOrderLineInput, PurchaseOrderService, ReceiptLineInput
 )
@@ -38,8 +39,8 @@ class ProcurementPage(QWidget):
         self.medication=QLineEdit()
         self.packages=QSpinBox(); self.packages.setRange(1,10000)
         self.unit_cost=QLineEdit("1.00")
-        self.order_date=QLineEdit("2016-11-07")
-        self.expected_date=QLineEdit("2016-11-10")
+        self.order_date=date_edit("2016-11-07")
+        self.expected_date=date_edit("2016-11-10")
         self.last_po=QLabel("")
 
         po_form=QFormLayout()
@@ -57,10 +58,10 @@ class ProcurementPage(QWidget):
         self.receive_po=QLineEdit()
         self.po_item=QLineEdit()
         self.receive_employee=QLineEdit("EMP002")
-        self.receipt_date=QLineEdit("2016-11-07")
+        self.receipt_date=date_edit("2016-11-07")
         self.receive_packages=QSpinBox(); self.receive_packages.setRange(1,10000)
         self.lot=QLineEdit()
-        self.expiry=QLineEdit("2017-12-31")
+        self.expiry=date_edit("2017-12-31")
 
         receipt_form=QFormLayout()
         receipt_form.addRow("Purchase Order ID",self.receive_po)
@@ -85,6 +86,21 @@ class ProcurementPage(QWidget):
         layout.addLayout(receipt_form)
         layout.addWidget(receive)
         layout.addStretch()
+
+    def prefill_order(self, draft: dict) -> None:
+        """Fill the order form from a proposal (for example from a low-stock alert). Nothing is created until the user confirms."""
+        from PySide6.QtCore import QDate
+        self.medication.setText(draft["medication_id"])
+        self.supplier.setText(draft["supplier_id"])
+        self.packages.setValue(int(draft["packages"]))
+        self.unit_cost.setText(str(draft["unit_cost"]))
+        self.order_date.setDate(QDate(draft["order_date"].year, draft["order_date"].month, draft["order_date"].day))
+        self.expected_date.setDate(QDate(draft["expected_date"].year, draft["expected_date"].month, draft["expected_date"].day))
+
+    def prefill_receipt(self, purchase_order_id: str, po_item_id: str, packages: int) -> None:
+        self.receive_po.setText(purchase_order_id)
+        self.po_item.setText(po_item_id)
+        self.receive_packages.setValue(max(int(packages), 1))
 
     def create_po(self):
         try:

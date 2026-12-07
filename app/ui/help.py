@@ -5,6 +5,7 @@ explanation; the same text shows in the status bar at the bottom of the window.
 """
 from __future__ import annotations
 
+from app.ui.widgets import fit_columns
 from PySide6.QtWidgets import QAbstractItemView, QLabel, QPushButton, QTableWidget, QVBoxLayout
 
 NAV = {
@@ -14,6 +15,8 @@ NAV = {
     "Dispense": ("Give out medication by prescription.", "Dispenses a quantity from the lots that expire first (FEFO). It asks for confirmation before posting."),
     "Adjustment": ("Correct the stock of one lot.", "Posts a signed change to one lot (count difference, damage). The ledger is never edited: a correction is a new movement."),
     "Purchasing & Receiving": ("Order and receive stock.", "Create a purchase order, then receive it against its line. Ordered stock is not available until it is received."),
+    "Orders": ("Every purchase order and its lines.", "See which orders are open or partly received, and receive a line without retyping its IDs."),
+    "Expiry": ("Expired lots and lots about to expire.", "Write off lots that have expired (an EXPIRATION movement) and watch the lots that expire within 60 days."),
     "Reports": ("Reports with filter and export.", "Low stock, expiring lots, valuation, history, order status and turnover. Filter the rows and export them to CSV."),
 }
 
@@ -24,6 +27,8 @@ HINTS = {
     "Dispense": "1) Type a medication ID and press Show FEFO.  2) Set the quantity and the prescription number.  3) Press Confirm & dispense and answer the question.",
     "Adjustment": "Enter the batch ID (copy it from Medications or Dispense), the change (+ adds, - removes) and the employee. A change that would make the lot negative is refused.",
     "Purchasing & Receiving": "Two steps: create the order first, then receive it using the order ID and the line ID that the screen shows after creating it.",
+    "Orders": "Select an order to see its lines. Orange or red status means goods are still to arrive. Press Receive this line to continue in Purchasing & Receiving with the IDs already filled in.",
+    "Expiry": "The top table lists lots that expired and still hold stock. Select one and press Write off to remove its units from the balance. The lower table is a warning list: nothing to do yet.",
     "Reports": "Press a report, type in the filter box to narrow the rows, and press Export CSV to save what you see.",
 }
 
@@ -61,6 +66,7 @@ TIPS = {
         "lot": "Lot number printed on the package. Must be new.", "receipt_date": "Format YYYY-MM-DD.",
         "expiry": "Expiration date of the lot, YYYY-MM-DD, after the receipt date.",
     },
+    "expiry": {"employee": "Employee ID who writes the lot off, for example EMP002."},
     "reports": {"filter": "Type any text to show only the rows that contain it. The data are not changed."},
 }
 
@@ -77,6 +83,10 @@ BUTTONS = {
     "Transaction history": "The latest 200 stock movements: who, what, when.",
     "Order status": "Purchase orders and how much of each has been received.",
     "Turnover": "How fast each medication moves: usage, days of supply and annual turnover.",
+    "Create order for the selected alert": "Opens Purchasing & Receiving with a proposed order (supplier, packages, cost and dates). Nothing is created until you confirm there.",
+    "New order": "Go to Purchasing & Receiving to create a purchase order.",
+    "Receive this line": "Go to Purchasing & Receiving with the order and the line already filled in.",
+    "Write off selected lot": "Posts an EXPIRATION movement for all the units of the selected expired lot, after you confirm.",
     "Export CSV": "Save the rows of the report you see as a CSV file for Excel.",
     "Dispense this medication": "Go to Dispense with this medication already filled in.",
     "Adjust the selected lot": "Go to Adjustment with the selected lot already filled in.",
@@ -92,7 +102,8 @@ COLUMNS = {
     "OnOrder": "Units on open orders that have not arrived.", "SuggestedPackages": "Packages to order to reach the target days on hand, counting the units on order.",
     "Package": "Inventory units in one package.", "Unit cost": "Cost of one inventory unit.",
     "DaysToExpiry": "Days between the reference date and the expiration date.",
-    "Priority": "HIGH needs action first.", "Type": "LOW_STOCK or EXPIRING_SOON.",
+    "Priority": "HIGH needs action first.", "Balance after": "Units in the lot after this movement: the running sum of the ledger.",
+    "Change": "Positive adds stock, negative removes it.", "Outstanding": "Packages ordered that have not arrived yet.", "Type": "LOW_STOCK or EXPIRING_SOON.",
 }
 
 
@@ -110,6 +121,8 @@ def tooltip_headers(table: QTableWidget) -> None:
 
 
 def tidy_table(table: QTableWidget) -> None:
+    table.horizontalHeader().setToolTip("Click a column title to sort; click again to reverse.")
+    fit_columns(table)
     table.setAlternatingRowColors(True)
     table.verticalHeader().setVisible(False)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -134,7 +147,8 @@ def decorate(window) -> None:
         item.setToolTip(long)
         item.setStatusTip(long)
     pages = {"Dashboard": window.dashboard, "Inventory": window.inventory, "Medications": window.catalog, "Dispense": window.dispense,
-             "Adjustment": window.adjust, "Purchasing & Receiving": window.procurement, "Reports": window.reports}
+             "Adjustment": window.adjust, "Purchasing & Receiving": window.procurement, "Orders": window.orders, "Expiry": window.expiry,
+             "Reports": window.reports}
     for name, page in pages.items():
         page.setObjectName("page")
         add_hint(page, HINTS[name])
@@ -155,6 +169,11 @@ def decorate(window) -> None:
     for attr, text in TIPS["procurement"].items():
         _tip(getattr(window.procurement, attr, None), text)
     _tip(window.reports.filter, TIPS["reports"]["filter"])
+    _tip(window.expiry.employee, TIPS["expiry"]["employee"])
+    for table, text in ((window.orders.orders, "Newest open orders first. Select one to see its lines."), (window.orders.lines, "Lines of the selected order."),
+                        (window.expiry.expired, "Expired lots with stock. Select one to write it off."), (window.expiry.soon, "Lots that expire within 60 days.")):
+        _tip(table, text)
+    _tip(window.catalog.ledger, "Every movement of the selected lot with the balance after it: this is why the lot holds the quantity it holds.")
     _tip(window.catalog.search, "Search by medication ID, name or manufacturer. The list narrows as you type.")
     for name, card in window.dashboard.cards.items():
         _tip(card, KPI[name])
