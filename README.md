@@ -10,9 +10,10 @@ PharmaPredict is a proposed Python desktop application backed by **MySQL** for t
 
 | Contributor | Proposed primary role |
 | --- | --- |
-| Gerald Akorli | Backend & Analytics Lead |
 | Daniel Cardona | Database & Data Engineering Lead |
-| Dare Akinpelu | Desktop Application & Integration Lead |
+| Dare Akinpelu | Backend, Desktop Application & Integration Lead |
+
+Gerald Akorli, the original backend and analytics lead, left the project in mid-November 2026. His tasks were taken over by Dare Akinpelu, and each remaining member reviews the other's work.
 
 Individual GitHub assignments require each teammate's exact GitHub username. Team ownership in the GitHub Project is represented by its **Team Member** field until usernames are confirmed.
 

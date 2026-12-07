@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | Date | 2026-12-06 |
-| Branch and base commit | `task/daniel-db-data`, `b87b113` plus the DOC-02, DEP-02 and TEST-05 changes listed in section 6 |
+| Branch and base commit | `task/daniel-db-data` after merging the application branch (`644c6c1`), plus the changes listed in section 6 |
 | Database | MySQL 8.4.13, schema `pharmapredict`, Alembic revision `0009` |
 | Data | Synthetic workbook `Hinkle_Pharmacy_Synthetic_Dataset.xlsx` (SHA-256 `adf1a668...16ba8`) |
 | Prepared by | Daniel Cardona, database and data engineering lead |
-| Reviewer | Gerald Akorli |
+| Reviewer | Dare Akinpelu |
 
 Acceptance criterion of TEST-05: **counts, reference integrity and business rules all green.**
 
@@ -54,12 +54,12 @@ Each rule is demonstrated on the real data in `docs/SQL_EVIDENCE.md` and covered
 
 | Run | Result |
 |---|---|
-| `python -m pytest -q` with MySQL | **374 passed** in 41 s |
-| Same, with no MySQL available (as in the shared CI runner) | 94 passed, 280 skipped, 0 failed |
+| `python -m pytest -q` with MySQL, on the merged branch (database and application) | **377 passed** in 44 s |
+| Same, with no MySQL server available | 94 passed, 283 skipped, 0 failed |
 | Reverse and repeated runs of the concurrency tests during earlier tasks | stable |
 
-Tests are skipped, never failed, when no MySQL server exists. The shared CI runner has no MySQL, so the 280
-database tests run only on the developers' machines (see section 5).
+Tests are skipped, never failed, when no MySQL server exists. The continuous-integration workflow of the application
+branch starts MySQL 8.4, so all of them run on every push.
 
 ## 5. Acceptance criteria of the database tasks
 
@@ -94,9 +94,9 @@ database tests run only on the developers' machines (see section 5).
 
 1. **R7, human approval,** belongs to the application layer (Phase III).
 2. **Decisions D-01, D-05, D-12 and D-24** were applied and documented but not confirmed one by one by the team.
-3. **The shared CI runner has no MySQL,** so database tests run locally only. Adding a MySQL service to CI was declined for now.
-4. **Backend follow-ups (BE-05, BE-07):** post receipts in the order of `docs/BACKEND_IMPACT_NOTES.md` item 8 and use
-   `run_with_retry` for every write service.
+3. **CI now starts MySQL 8.4** (workflow of the application branch), so the database tests run on every push.
+4. **Backend follow-ups (BE-05, BE-07):** the purchasing service was checked by the merged integration tests; `run_with_retry`
+   (`docs/BACKEND_IMPACT_NOTES.md` item 6) is still used only by the dispense command, not by every write service.
 5. **Scenario descriptions** differ from the data in three places (V-1 to V-3, `docs/DATA_VALIDATION.md`). Tell the dataset owner.
 6. **`vw_low_stock` is empty** with this data because the three low medications each have an order in flight. The
    alert for the demo is `BelowReorderPoint` in `vw_reorder_suggestion`.
@@ -110,4 +110,4 @@ The database is accepted for Phase III when the reviewer confirms the sections a
 | Role | Name | Signature | Date |
 |---|---|---|---|
 | Prepared by | Daniel Cardona | | |
-| Reviewed by | Gerald Akorli | | |
+| Reviewed by | Dare Akinpelu | | |

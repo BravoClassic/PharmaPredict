@@ -4,7 +4,7 @@
 |---|---|
 | Version | 1.0 |
 | Date | 2026-12-05 |
-| Status | Approved by the database lead. Review by the backend lead pending. |
+| Status | Approved by the database lead. Review by the backend lead (Dare Akinpelu) pending. |
 | Based on | `db/schema.sql` at `107fd91` (physical model v0, see `docs/ERD.md`), the workbook `Hinkle_Pharmacy_Synthetic_Dataset.xlsx`, and the discrepancy log in `docs/ERD_AUDIT.md` |
 | Physical counterpart | `docs/ERD.md`: the physical model v1.0, generated from `db/schema.sql` and verified against a clean MySQL 8.4 database. |
 
@@ -330,4 +330,4 @@ Elements in the model that the workbook does not provide (see `docs/ERD_AUDIT.md
   while there is one pharmacy and every medication has a policy row. Revisit if multi-site is added.
 - Deferred to later tasks, as listed in the Resolution column of `docs/ERD_AUDIT.md`: ledger
   immutability, over-receipt, lineage checks, reporting views and the importer rewrite.
-- The backend lead must review the effect on backend code (`docs/BACKEND_IMPACT_NOTES.md`).
+- The backend lead (Dare Akinpelu) must review the effect on backend code (`docs/BACKEND_IMPACT_NOTES.md`).

@@ -1,6 +1,6 @@
 # Team charter — proposed
 
-**Contributors:** Gerald Akorli, Daniel Cardona, Dare Akinpelu.
+**Contributors:** Daniel Cardona, Dare Akinpelu. Gerald Akorli was a member until mid-November 2026; his tasks were taken over by Dare Akinpelu.
 
 ## Shared norms
 
