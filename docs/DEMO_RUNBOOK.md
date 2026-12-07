@@ -6,6 +6,8 @@ Use this sequence for the December 8 demonstration. Keep the demo short and dete
 
 ## Before class
 
+0. Put the original data back: `scripts/demo_db.sh restore` (it must show 93197 ledger rows and value 504943.6995). The dashboard then shows $504,944, the same figure as the reports. Make the backup first with `scripts/demo_db.sh backup` if `backups/pre-demo.sql` does not exist.
+
 1. Start MySQL:
    docker compose up -d --wait
 2. Activate the virtual environment:
@@ -27,7 +29,8 @@ Run `python scripts/sql_evidence.py` or open `docs/SQL_EVIDENCE.md` and show, on
 
 ### 1. Dashboard, inventory and medications
 - Open Dashboard: key figures, the two charts and the alerts (advisory only).
-- Open Medications: type a name in the search box and show the lots of the selected medication with their status.
+- Open Medications: type a name in the search box and show the lots of the selected medication with their status. Press *Dispense this medication* to jump to Dispense with the medication filled in.
+- Point the cursor at a card, a menu entry or a button: every control has a tooltip.
 - Open Inventory.
 - Point out that quantities and values are read from MySQL, not a spreadsheet.
 - Explain that quantity on hand is derived from signed inventory movements.

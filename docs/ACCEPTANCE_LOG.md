@@ -54,8 +54,8 @@ Each rule is demonstrated on the real data in `docs/SQL_EVIDENCE.md` and covered
 
 | Run | Result |
 |---|---|
-| `python -m pytest -q` with MySQL, on the merged branch (database and application) | **387 passed** in 49 s |
-| Same, with no MySQL server available | 94 passed, 293 skipped, 0 failed |
+| `python -m pytest -q` with MySQL, on the merged branch (database and application) | **394 passed** in 55 s (also after a rehearsal changed the demonstration database) |
+| Same, with no MySQL server available | 94 passed, 300 skipped, 0 failed |
 | Reverse and repeated runs of the concurrency tests during earlier tasks | stable |
 
 Tests are skipped, never failed, when no MySQL server exists. The continuous-integration workflow of the application

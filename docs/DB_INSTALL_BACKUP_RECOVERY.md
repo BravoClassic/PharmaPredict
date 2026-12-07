@@ -58,6 +58,8 @@ Compare these numbers with the loaded database:
 
 ## 4. Back up
 
+The script `scripts/demo_db.sh` wraps the commands below for the demonstration database (`backup`, `restore`, `reset`, `status`).
+
 Use `mysqldump` with these options. They matter.
 
 | Option | Why |

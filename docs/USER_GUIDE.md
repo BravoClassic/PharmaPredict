@@ -36,9 +36,19 @@ If the window does not appear, look for the Python icon in the Dock. The same in
 | Dispense | FEFO list of lots and dispensing by prescription. | **Yes**, after a confirmation |
 | Adjustment | A signed change to one lot. | **Yes**, after a confirmation |
 | Purchasing & Receiving | Create a purchase order and receive it against its line. | **Yes**, after a confirmation |
-| Reports | Low stock, expiring lots, valuation, transaction history, filter and CSV export. | No |
+| Reports | Low stock, expiring lots, valuation, transaction history, order status, turnover, filter and CSV export. | No |
 
-## 4. Common tasks
+## 4. Help inside the application
+
+- **Hover** any menu entry, button, field, dashboard card, chart bar or column title to read what it means. The same text
+  appears in the status bar at the bottom.
+- Each screen starts with an **orange hint** that says what to do first.
+- **Orange rows** in Inventory (and orange cards in the Dashboard) mean attention is needed: at or below the reorder point.
+- In **Medications**, select a medication and press *Dispense this medication*, or select a lot and press *Adjust the
+  selected lot*. The next screen opens with the data already filled in.
+- **Reports** now also include *Order status* and *Turnover*.
+
+## 5. Common tasks
 
 **Dispense.** Open Dispense, type a medication ID (for example MED008), press *Show FEFO*, set the quantity, type a
 prescription number and press *Confirm & dispense*. Check the dialog and answer *Yes*. The FEFO list shows only lots with
@@ -53,17 +63,28 @@ Ordered stock is not available until it is received. A receipt cannot exceed the
 
 **Reports.** Press a report button, type in *Filter rows* to narrow it, and press *Export CSV* to save what is shown.
 
-## 5. Important: writes are permanent
+## 6. Rehearse without ruining the data
 
-The ledger cannot be edited or deleted. A mistake is corrected with an adjustment. Before a rehearsal, back up the database
-and restore it afterwards (`docs/DB_INSTALL_BACKUP_RECOVERY.md`, sections 4 and 5.1):
+Every dispense, adjustment, order and receipt is permanent: the ledger cannot be edited or deleted, and a mistake is corrected
+with an adjustment. After a rehearsal the database no longer holds the original figures (the dashboard value changes, the
+ledger grows). Use the helper script to save the original data once and put it back as many times as needed:
+
+```bash
+scripts/demo_db.sh backup     # once, while the data are original: saves backups/pre-demo.sql
+scripts/demo_db.sh restore    # after every rehearsal, and before the real demonstration
+scripts/demo_db.sh status     # ledger rows (93197) and inventory value (504943.6995) of the original data
+scripts/demo_db.sh reset      # no backup? rebuilds from the migrations and the workbook (about 40 seconds)
+```
+
+The automated tests do **not** depend on the state of this database: they read their own reference copy
+(`pharmapredict_reference`), so a rehearsal never breaks them. The manual commands behind the script are:
 
 ```bash
 mkdir -p backups
 docker exec pharmapredict-mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers --events --set-gtid-purged=OFF --no-tablespaces pharmapredict' > backups/pre-demo.sql
 ```
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Message or symptom | What to do |
 |---|---|

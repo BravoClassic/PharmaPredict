@@ -24,8 +24,9 @@ screen during the rehearsal (`docs/REHEARSAL_REPORT.md`).
 | AC-14 | A backup restores to an identical database | `docs/DB_INSTALL_BACKUP_RECOVERY.md`, section 7 | Hand, recorded | PASS |
 | AC-15 | The dashboard figures agree with the reconciled data | `test_catalog_dashboard` | Auto | PASS |
 | AC-16 | The catalog search finds by ID, name or manufacturer and shows the lots | `test_catalog_dashboard` | Auto | PASS |
+| AC-19 | Every screen has a hint and every button and field a tooltip; the catalog sends a medication to Dispense and a lot to Adjustment | `test_catalog_dashboard` | Auto | PASS |
 | AC-17 | The application starts, and the command line works as a fallback | `docs/LAUNCH_REPORT.md`; `scripts/demo_smoke.py` | Auto and Hand | PASS on the development machine |
-| AC-18 | The whole test suite passes | `python -m pytest -q`: 387 passed | Auto | PASS |
+| AC-18 | The whole test suite passes | `python -m pytest -q`: 394 passed | Auto | PASS |
 
 ## Defects
 
