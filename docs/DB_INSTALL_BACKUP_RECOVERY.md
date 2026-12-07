@@ -143,7 +143,7 @@ triggers cannot stop `TRUNCATE` or `DROP`.
 
 ## 7. Verification results
 
-Run on 2026-12-07 against the real database.
+Run on 2026-12-06 against the real database.
 
 **Backup and restore.** A backup of 8.0 MB (8,029,037 bytes) was taken in under one second and restored into
 an empty scratch database in about one second. The two databases were then compared.

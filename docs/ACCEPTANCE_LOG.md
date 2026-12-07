@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Date | 2026-12-07 |
+| Date | 2026-12-06 |
 | Branch and base commit | `task/daniel-db-data`, `b87b113` plus the DOC-02, DEP-02 and TEST-05 changes listed in section 6 |
 | Database | MySQL 8.4.13, schema `pharmapredict`, Alembic revision `0009` |
 | Data | Synthetic workbook `Hinkle_Pharmacy_Synthetic_Dataset.xlsx` (SHA-256 `adf1a668...16ba8`) |

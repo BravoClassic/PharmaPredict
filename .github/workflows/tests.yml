@@ -7,15 +7,39 @@ on:
     branches: [main]
 
 jobs:
-  unit-tests:
+  integration-tests:
     runs-on: ubuntu-latest
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: pharmapredict
+      MYSQL_USERNAME: pharmapredict_user
+      MYSQL_PASSWORD: ci_password
+      MYSQL_ROOT_PASSWORD: ci_root_password
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
+
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Run unit tests
+
+      - name: Compile application package
+        run: python -m compileall -q app scripts
+
+      - name: Start MySQL
+        run: docker compose up -d --wait
+
+      - name: Apply migrations
+        run: alembic upgrade head
+
+      - name: Run full test suite
         run: python -m pytest -q
+
+      - name: Stop MySQL
+        if: always()
+        run: docker compose down -v

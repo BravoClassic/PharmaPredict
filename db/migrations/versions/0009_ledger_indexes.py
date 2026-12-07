@@ -12,7 +12,7 @@ Measured on 93,197 movements (docs/PERFORMANCE.md):
 
 Revision ID: 0009
 Revises: 0008
-Create Date: 2026-12-07
+Create Date: 2026-12-06
 """
 from alembic import op
 
