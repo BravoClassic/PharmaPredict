@@ -44,4 +44,4 @@ A GitHub Projects board is created and linked to this repository by the accompan
 
 ## Local development
 
-Application code has not been implemented in this scaffold yet. Do not expect `python -m app` to run until the appropriate issues are completed. Keep your MySQL credentials in `.env` (never commit them). Synthetic dataset workbooks belong in the `data/` directory and should be reviewed before publication.
+The application runs: after installing the database (`docs/LOCAL_SETUP.md`) start it with `python -m app` (step by step in `docs/USER_GUIDE.md`). Keep your MySQL credentials in `.env` (never commit them). Synthetic dataset workbooks belong in the `data/` directory and should be reviewed before publication.

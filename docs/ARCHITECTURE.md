@@ -1,4 +1,6 @@
-# Architecture proposal (approval pending)
+# Architecture (proposal of the work plan, as implemented in the prototype)
+
+**Status, December 2026.** The layers below were built as proposed. Implemented service operations: inventory (summary, FEFO batches, dispense), stock movement (dispense, adjust, history), purchasing (create order, outstanding lines, receive), reporting (valuation, activity, expiring, reorder recommendations), advisory alerts, catalog and dashboard. Not implemented from the candidate list: medication create and update, expire as a separate operation, and the mock/live switch of the interface. Contracts: `docs/SERVICE_CONTRACTS.md`.
 
 ```text
 PySide6 Desktop UI

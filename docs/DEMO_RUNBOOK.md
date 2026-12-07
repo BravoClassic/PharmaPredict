@@ -25,7 +25,9 @@ Use this sequence for the December 8 demonstration. Keep the demo short and dete
 ### 0. Rules inside the database (Daniel Cardona, 8 minutes)
 Run `python scripts/sql_evidence.py` or open `docs/SQL_EVIDENCE.md` and show, on the real data: a dispense of one unit more than the lot holds is refused (R4), a ledger edit and a delete are refused (R4c), a received line of another order is refused (R3), and a CHECK violation is refused (R9). Nothing is changed: every attempt is rolled back.
 
-### 1. Inventory
+### 1. Dashboard, inventory and medications
+- Open Dashboard: key figures, the two charts and the alerts (advisory only).
+- Open Medications: type a name in the search box and show the lots of the selected medication with their status.
 - Open Inventory.
 - Point out that quantities and values are read from MySQL, not a spreadsheet.
 - Explain that quantity on hand is derived from signed inventory movements.
