@@ -1,5 +1,7 @@
 # Phase III demo runbook
 
+Presenters: **Daniel Cardona** presents the database (sections 0 and 7 below) and **Dare Akinpelu** presents the application (sections 1 to 6). Total time: 45 minutes (plan in the Phase III report, Table D-1).
+
 Use this sequence for the December 8 demonstration. Keep the demo short and deterministic.
 
 ## Before class
@@ -19,6 +21,9 @@ Use this sequence for the December 8 demonstration. Keep the demo short and dete
    python -m app
 
 ## Live demo sequence
+
+### 0. Rules inside the database (Daniel Cardona, 8 minutes)
+Run `python scripts/sql_evidence.py` or open `docs/SQL_EVIDENCE.md` and show, on the real data: a dispense of one unit more than the lot holds is refused (R4), a ledger edit and a delete are refused (R4c), a received line of another order is refused (R3), and a CHECK violation is refused (R9). Nothing is changed: every attempt is rolled back.
 
 ### 1. Inventory
 - Open Inventory.
@@ -61,6 +66,11 @@ Show only the four required outputs:
 - Transaction history
 - Use Export CSV once to demonstrate report output.
 
+### 7. Tests, performance and recovery (both presenters, 4 minutes)
+- Run `python -m pytest -q` (or show the last green run): 377 tests.
+- Show `docs/PERFORMANCE.md` (balances about 2.7 times faster, FEFO dispense about 11 times faster).
+- Show `docs/DB_INSTALL_BACKUP_RECOVERY.md` section 7: a backup restored with identical counts and balances.
+
 ## Talking points
 
 - The database is the source of truth.
@@ -81,13 +91,15 @@ python -m app.cli fefo MED001 --pharmacy LOC001
 
 Then show MySQL views directly:
 SELECT * FROM vw_inventory_summary LIMIT 10;
-SELECT * FROM vw_low_stock;
+SELECT * FROM vw_reorder_suggestion WHERE BelowReorderPoint = 1;  -- low stock; vw_low_stock is empty with this data because each low medication already has an order in flight
 SELECT * FROM vw_expiring_60d;
 SELECT * FROM vw_fefo_queue LIMIT 20;
 
 The database implementation remains the primary course deliverable even if the desktop UI cannot be launched.
 
 ## Evidence to capture before submission
+
+The screens can be photographed without a window by `python scripts/capture_ui_screenshots.py` (files in `docs/img/ui`).
 
 - Inventory screen
 - FEFO screen
