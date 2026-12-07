@@ -10,9 +10,10 @@ PharmaPredict is a proposed Python desktop application backed by **MySQL** for t
 
 | Contributor | Proposed primary role |
 | --- | --- |
-| Gerald Akorli | Backend & Analytics Lead |
 | Daniel Cardona | Database & Data Engineering Lead |
-| Dare Akinpelu | Desktop Application & Integration Lead |
+| Dare Akinpelu | Backend, Desktop Application & Integration Lead |
+
+Gerald Akorli, the original backend and analytics lead, left the project in mid-November 2026. His tasks were taken over by Dare Akinpelu, and each remaining member reviews the other's work.
 
 Individual GitHub assignments require each teammate's exact GitHub username. Team ownership in the GitHub Project is represented by its **Team Member** field until usernames are confirmed.
 
@@ -43,4 +44,4 @@ A GitHub Projects board is created and linked to this repository by the accompan
 
 ## Local development
 
-Application code has not been implemented in this scaffold yet. Do not expect `python -m app` to run until the appropriate issues are completed. Keep your MySQL credentials in `.env` (never commit them). Synthetic dataset workbooks belong in the `data/` directory and should be reviewed before publication.
+The application runs: after installing the database (`docs/LOCAL_SETUP.md`) start it with `python -m app` (step by step in `docs/USER_GUIDE.md`). Keep your MySQL credentials in `.env` (never commit them). Synthetic dataset workbooks belong in the `data/` directory and should be reviewed before publication.

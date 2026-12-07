@@ -1,0 +1,49 @@
+name: tests
+
+on:
+  push:
+    branches: [main, "task/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  integration-tests:
+    runs-on: ubuntu-latest
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: pharmapredict
+      MYSQL_USERNAME: pharmapredict_user
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # Throwaway passwords for the database container of this run only: random, never stored in the repository.
+      - name: Create throwaway database passwords
+        run: |
+          echo "MYSQL_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Compile application package
+        run: python -m compileall -q app scripts
+
+      - name: Start MySQL
+        run: docker compose up -d --wait
+
+      - name: Apply migrations
+        run: alembic upgrade head
+
+      - name: Run full test suite
+        run: python -m pytest -q
+
+      - name: Stop MySQL
+        if: always()
+        run: docker compose down -v
