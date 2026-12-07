@@ -51,7 +51,7 @@ class ProcurementPage(QWidget):
         po_form.addRow("Order date",self.order_date)
         po_form.addRow("Expected date",self.expected_date)
 
-        create=QPushButton("Confirm & create PO")
+        create=QPushButton("Confirm && create PO")
         create.clicked.connect(self.create_po)
 
         self.receive_po=QLineEdit()
@@ -71,7 +71,7 @@ class ProcurementPage(QWidget):
         receipt_form.addRow("Receipt date",self.receipt_date)
         receipt_form.addRow("Expiration date",self.expiry)
 
-        receive=QPushButton("Confirm & receive")
+        receive=QPushButton("Confirm && receive")
         receive.clicked.connect(self.receive)
 
         layout=QVBoxLayout(self)

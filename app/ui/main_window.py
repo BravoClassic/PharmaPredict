@@ -5,9 +5,10 @@ import csv
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QMainWindow, QMessageBox, QPushButton, QSpinBox, QStackedWidget,
+    QApplication, QListWidget, QMainWindow, QMessageBox, QPushButton, QSpinBox, QStackedWidget,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
 )
 
@@ -16,7 +17,10 @@ from app.db import run_with_retry, session_scope
 from app.repositories import InventoryRepository
 from app.reporting import ReportingService
 from app.services import InsufficientStockError, InventoryService
+from app.catalog import ReportExtras
 from app.ui.dashboard import CatalogPage, DashboardPage
+from app.ui.help import decorate
+from app.ui.theme import STYLE
 from app.ui.procurement import ProcurementPage
 
 PHARMACY_ID = "LOC001"
@@ -62,6 +66,10 @@ class InventoryPage(QWidget):
                 ]
                 for c,v in enumerate(vals):
                     self.table.setItem(r,c,cell(v))
+                if row.quantity_on_hand <= row.reorder_point:
+                    for c in range(len(vals)):
+                        self.table.item(r,c).setBackground(QBrush(QColor("#FFE9D6")))
+                        self.table.item(r,c).setToolTip("At or below the reorder point")
             self.table.resizeColumnsToContents()
             self.status.setText(f"{len(rows)} medication records")
         except Exception as exc:
@@ -90,7 +98,7 @@ class DispensePage(QWidget):
 
         preview=QPushButton("Show FEFO")
         preview.clicked.connect(self.load_fefo)
-        submit=QPushButton("Confirm & dispense")
+        submit=QPushButton("Confirm && dispense")
         submit.clicked.connect(self.submit)
 
         buttons=QHBoxLayout()
@@ -220,11 +228,16 @@ class ReportsPage(QWidget):
         val.clicked.connect(self.valuation)
         hist=QPushButton("Transaction history")
         hist.clicked.connect(self.history)
+        orders=QPushButton("Order status")
+        orders.clicked.connect(self.orders)
+        turn=QPushButton("Turnover")
+        turn.clicked.connect(self.turnover)
         export=QPushButton("Export CSV")
+        export.setProperty("secondary",True)
         export.clicked.connect(self.export_csv)
 
         buttons=QHBoxLayout()
-        for b in [low,exp,val,hist,export]:
+        for b in [low,exp,val,hist,orders,turn,export]:
             buttons.addWidget(b)
         buttons.addStretch()
         buttons.addWidget(self.filter)
@@ -300,6 +313,23 @@ class ReportsPage(QWidget):
         except Exception as exc:
             QMessageBox.critical(self,"Report failed",str(exc))
 
+    def orders(self):
+        try:
+            with session_scope(self.factory) as session:
+                rows=ReportExtras(session).purchase_orders(PHARMACY_ID)
+            self.show_rows(["PurchaseOrderID","SupplierID","OrderDate","ExpectedDate","LineCount","PackagesOrdered",
+                            "PackagesReceived","PackagesOutstanding","POStatus"],rows)
+        except Exception as exc:
+            QMessageBox.critical(self,"Report failed",str(exc))
+
+    def turnover(self):
+        try:
+            with session_scope(self.factory) as session:
+                rows=ReportExtras(session).turnover(PHARMACY_ID)
+            self.show_rows(["MedicationID","DisplayName","InventoryValue","UnitsDispensed30d","DaysOfSupply","AnnualizedTurnover"],rows)
+        except Exception as exc:
+            QMessageBox.critical(self,"Report failed",str(exc))
+
     def export_csv(self):
         if not self.current_headers:
             return
@@ -321,8 +351,8 @@ class MainWindow(QMainWindow):
         self.resize(1200,780)
 
         self.nav=QListWidget()
-        self.nav.addItems(["Dashboard","Inventory","Medications","Dispense","Adjustment","Purchasing & Receiving","Reports"])
-        self.nav.setFixedWidth(190)
+        self.nav.addItems(["📊  Dashboard","📦  Inventory","💊  Medications","🧾  Dispense","✏️  Adjustment","🛒  Purchasing & Receiving","📈  Reports"])
+        self.nav.setFixedWidth(230)
 
         self.stack=QStackedWidget()
         self.inventory=InventoryPage(factory)
@@ -346,3 +376,18 @@ class MainWindow(QMainWindow):
         layout=QHBoxLayout(root)
         layout.addWidget(self.nav); layout.addWidget(self.stack,1)
         self.setCentralWidget(root)
+        app=QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(STYLE)
+        decorate(self)
+        self.catalog.dispense_requested.connect(self.send_to_dispense)
+        self.catalog.adjust_requested.connect(self.send_to_adjust)
+
+    def send_to_dispense(self,medication_id):
+        self.dispense.medication.setText(medication_id)
+        self.dispense.load_fefo()
+        self.nav.setCurrentRow(3)
+
+    def send_to_adjust(self,batch_id):
+        self.adjust.batch.setText(batch_id)
+        self.nav.setCurrentRow(4)

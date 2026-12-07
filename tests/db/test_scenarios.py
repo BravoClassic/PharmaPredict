@@ -1,7 +1,7 @@
 """The loaded workbook: opening/receipt split and the eight demo scenarios stay traceable (DATA-04).
 
-These tests read the real data loaded by scripts/import_workbook.py, not a fixture, so they are skipped when
-the database does not hold the full workbook. Scenario descriptions are fixtures of the synthetic data set
+These tests read a reference copy of the workbook (conftest, reference_engine), so they do not change when the
+demonstration database is used. They are skipped when the workbook is not available. Scenario descriptions are fixtures of the synthetic data set
 (invariant 8): each test says which statement of the description it checks. Two statements of the
 descriptions do not match the data; the tests pin what the data really holds (docs/DATA_VALIDATION.md, V-1, V-2).
 """
@@ -10,12 +10,11 @@ from sqlalchemy import text
 
 
 @pytest.fixture
-def real(conn):
-    lots = conn.scalar(text("SELECT COUNT(*) FROM InventoryBatch"))
-    tags = conn.scalar(text("SELECT COUNT(*) FROM ScenarioMetadata"))
-    if (lots, tags) != (504, 8):
-        pytest.skip("the full workbook is not loaded in this database")
-    return conn
+def real(reference_engine):
+    """A connection to the reference copy of the workbook (not to the demonstration database)."""
+    with reference_engine.connect() as conn:
+        yield conn
+        conn.rollback()
 
 
 def q(conn, sql, **p):

@@ -35,7 +35,7 @@ class CatalogService:
         """Lots of a medication with supplier, dates, balance and whether each can still be dispensed."""
         rows = self.session.execute(
             text(
-                """SELECT bb.LotNumber, sp.SupplierName AS Supplier, b.DateReceived, bb.ExpirationDate,
+                """SELECT bb.BatchID, bb.LotNumber, sp.SupplierName AS Supplier, b.DateReceived, bb.ExpirationDate,
                           bb.QuantityOnHand, bb.UnitCost, bb.InventoryValue,
                           CASE WHEN bb.QuantityOnHand <= 0 THEN 'EMPTY'
                                WHEN bb.ExpirationDate <= DATE(c.AsOfTimestamp) THEN 'EXPIRED'
@@ -93,3 +93,34 @@ class DashboardService:
 
     def alerts(self, pharmacy_id: str) -> list[Advisory]:
         return AdvisoryService(self.session).alerts(pharmacy_id)
+
+
+class ReportExtras:
+    """Two more read-only reports: purchase order status and turnover."""
+
+    def __init__(self, session: Session):
+        self.session = session
+
+    def purchase_orders(self, pharmacy_id: str, limit: int = 200) -> list[dict]:
+        rows = self.session.execute(
+            text(
+                """SELECT PurchaseOrderID, SupplierID, OrderDate, ExpectedDate, LineCount, PackagesOrdered,
+                          PackagesReceived, PackagesOutstanding, POStatus
+                   FROM vw_po_status WHERE PharmacyID = :p
+                   ORDER BY (POStatus = 'RECEIVED'), OrderDate DESC, PurchaseOrderID DESC LIMIT :n"""
+            ),
+            {"p": pharmacy_id, "n": limit},
+        ).mappings()
+        return [dict(r) for r in rows]
+
+    def turnover(self, pharmacy_id: str) -> list[dict]:
+        rows = self.session.execute(
+            text(
+                """SELECT MedicationID, DisplayName, InventoryValue, UnitsDispensed30d,
+                          ROUND(DaysOfSupply, 1) AS DaysOfSupply, ROUND(AnnualizedTurnover, 1) AS AnnualizedTurnover
+                   FROM vw_inventory_turnover WHERE PharmacyID = :p
+                   ORDER BY AnnualizedTurnover IS NULL, AnnualizedTurnover DESC, MedicationID"""
+            ),
+            {"p": pharmacy_id},
+        ).mappings()
+        return [dict(r) for r in rows]

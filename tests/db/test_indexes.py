@@ -23,10 +23,10 @@ def test_the_foreign_key_on_the_lot_still_has_an_index_to_use(conn):
 
 
 @pytest.fixture
-def real(conn):
-    if conn.scalar(text("SELECT COUNT(*) FROM InventoryTransaction")) < 50_000:
-        pytest.skip("the full ledger is not loaded: plans on a small table do not show the indexes")
-    return conn
+def real(reference_engine):
+    with reference_engine.connect() as conn:
+        yield conn
+        conn.rollback()
 
 
 def plan(conn, sql):

@@ -119,3 +119,70 @@ def connect(stock):
             conn.rollback()
         finally:
             conn.close()
+
+
+# ---------------------------------------------------------------- a fixed copy of the loaded workbook, for the tests of the real data
+REFERENCE_DB = "pharmapredict_reference"
+REFERENCE_SIGNATURE = (93_197, 514_016)  # ledger rows and sum of all lot balances of the workbook
+
+
+@pytest.fixture(scope="session")
+def reference_engine(engine):
+    """A database that holds exactly the synthetic workbook, whatever happens to the demonstration database.
+
+    The application writes to the database of .env (a demonstration changes its stock for good), so tests that check the
+    real figures must not read it. This copy is built once from the migrations and the workbook (about 40 seconds), kept
+    between runs, and rebuilt when it is missing, out of date or different. It is only ever read. The tests are skipped
+    when the workbook or the permission to create pharmapredict_* databases is missing."""
+    import sys
+    from pathlib import Path
+
+    from alembic.script import ScriptDirectory
+    from alembic import command
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import DBAPIError
+
+    from db_support import alembic_config
+
+    root = Path(__file__).resolve().parents[2]
+    workbook = root / "data" / "Hinkle_Pharmacy_Synthetic_Dataset.xlsx"
+    url = engine.url.set(database=REFERENCE_DB)
+    head = ScriptDirectory.from_config(alembic_config(url)).get_current_head()
+
+    def current() -> bool:
+        try:
+            eng = create_engine(url)
+            with eng.connect() as conn:
+                version = conn.scalar(text("SELECT version_num FROM alembic_version"))
+                signature = tuple(int(v) for v in conn.execute(text(
+                    "SELECT COUNT(*), COALESCE(SUM(QuantityChange), 0) FROM InventoryTransaction")).one())
+                conn.rollback()
+            eng.dispose()
+            return version == head and signature == REFERENCE_SIGNATURE
+        except Exception:
+            return False
+
+    if not current():
+        if not workbook.exists():
+            pytest.skip("the workbook is not in data/, so the real-data tests cannot build their reference database")
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f"DROP DATABASE IF EXISTS {REFERENCE_DB}"))
+                conn.execute(text(f"CREATE DATABASE {REFERENCE_DB} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"))
+        except DBAPIError:
+            pytest.skip("the database user cannot create pharmapredict_* databases")
+        command.upgrade(alembic_config(url), "head")
+        sys.path.insert(0, str(root / "scripts"))
+        from workbook_etl.load import build_rows, load
+        from workbook_etl.validate import load_validated
+
+        report, converted = load_validated(workbook)
+        assert report.accepted, report.summary_lines()
+        eng = create_engine(url)
+        load(eng, build_rows(converted))
+        eng.dispose()
+        assert current(), "the reference database does not match the workbook after loading it"
+
+    eng = create_engine(url)
+    yield eng
+    eng.dispose()

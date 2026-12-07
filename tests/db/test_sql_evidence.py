@@ -10,11 +10,16 @@ from sql_evidence import collect  # noqa: E402
 
 
 @pytest.fixture
-def items(conn):
-    if conn.scalar(text("SELECT COUNT(*) FROM InventoryTransaction")) < 50_000:
-        pytest.skip("the full workbook is not loaded in this database")
-    found = collect(conn)
-    conn.rollback()
+def reference(reference_engine):
+    with reference_engine.connect() as conn:
+        yield conn
+        conn.rollback()
+
+
+@pytest.fixture
+def items(reference):
+    found = collect(reference)
+    reference.rollback()
     return {i["key"]: i for i in found}
 
 
@@ -33,6 +38,6 @@ def test_no_expired_or_empty_lot_is_in_the_fefo_queue(items):
     assert items["R5b"]["rows"][0][1] == "0"
 
 
-def test_the_dispense_demonstration_spans_two_lots_and_leaves_no_trace(conn, items):
+def test_the_dispense_demonstration_spans_two_lots_and_leaves_no_trace(reference, items):
     assert len(items["R5c"]["rows"]) == 2
-    assert conn.scalar(text("SELECT COUNT(*) FROM InventoryTransaction WHERE RxNumber = 'RXDEMO'")) == 0
+    assert reference.scalar(text("SELECT COUNT(*) FROM InventoryTransaction WHERE RxNumber = 'RXDEMO'")) == 0

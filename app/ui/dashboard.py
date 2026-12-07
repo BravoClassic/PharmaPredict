@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 from PySide6.QtCharts import QBarCategoryAxis, QBarSeries, QBarSet, QChart, QChartView, QValueAxis
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QCursor, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
+    QPushButton, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget
 )
 
 from app.catalog import CatalogService, DashboardService
@@ -23,24 +23,38 @@ def cell(value: object) -> QTableWidgetItem:
 
 def title_label(text: str) -> QLabel:
     label = QLabel(text)
-    label.setStyleSheet("font-size:22px;font-weight:600;")
+    label.setObjectName("title")
     return label
 
 
-def bar_chart(title: str, categories: list[str], values: list[float], color: str) -> QChartView:
+def new_chart_view() -> QChartView:
+    """A chart view that is created once and refilled on every refresh (replacing the widget breaks the layout)."""
+    view = QChartView(QChart())
+    view.setRenderHint(QPainter.RenderHint.Antialiasing)
+    view.setStyleSheet("background: #F4F8F9; border: none;")
+    view.chart().setAnimationOptions(QChart.AnimationOption.NoAnimation)
+    view.chart().legend().setVisible(False)
+    return view
+
+
+def fill_bar_chart(view: QChartView, title: str, categories: list[str], values: list[float], color: str, tips: list[str] | None = None) -> None:
+    tips = tips or categories
+    chart = view.chart()
+    chart.removeAllSeries()
+    for axis in chart.axes():
+        chart.removeAxis(axis)
     bars = QBarSet(title)
     bars.append(values)
     bars.setColor(color)
     series = QBarSeries()
     series.append(bars)
-    chart = QChart()
+    bars.hovered.connect(lambda status, index, _set: QToolTip.showText(QCursor.pos(), f"{tips[index]}: {values[index]:,.0f}") if status else QToolTip.hideText())
     chart.addSeries(series)
     chart.setTitle(title)
-    chart.legend().setVisible(False)
     axis_x = QBarCategoryAxis()
     axis_x.append(categories)
     axis_x.setLabelsAngle(-45)
-    if max(len(c) for c in categories) <= 5:
+    if max((len(c) for c in categories), default=0) <= 5:
         axis_x.setLabelsVisible(False)  # the months are named in the chart title; short labels get cut off
     chart.addAxis(axis_x, Qt.AlignmentFlag.AlignBottom)
     series.attachAxis(axis_x)
@@ -49,15 +63,12 @@ def bar_chart(title: str, categories: list[str], values: list[float], color: str
     axis_y.setLabelFormat("%.0f")
     chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)
     series.attachAxis(axis_y)
-    view = QChartView(chart)
-    view.setRenderHint(QPainter.RenderHint.Antialiasing)
-    return view
 
 
 class KpiCard(QFrame):
     def __init__(self, caption: str):
         super().__init__()
-        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setObjectName("kpi")
         self.value = QLabel("-")
         self.value.setStyleSheet("font-size:24px;font-weight:700;")
         small = QLabel(caption)
@@ -66,8 +77,11 @@ class KpiCard(QFrame):
         layout.addWidget(self.value)
         layout.addWidget(small)
 
-    def set(self, text: str) -> None:
+    def set(self, text: str, warning: bool = False) -> None:
         self.value.setText(text)
+        self.setProperty("warning", warning)  # an orange card asks for attention
+        self.style().unpolish(self)
+        self.style().polish(self)
 
 
 class DashboardPage(QWidget):
@@ -92,6 +106,10 @@ class DashboardPage(QWidget):
             grid.addWidget(self.cards[n], 0, i)
 
         self.charts = QHBoxLayout()
+        self.top_chart = new_chart_view()
+        self.month_chart = new_chart_view()
+        self.charts.addWidget(self.top_chart, 1)
+        self.charts.addWidget(self.month_chart, 1)
         self.alerts = QTableWidget(0, 4)
         self.alerts.setHorizontalHeaderLabels(["Priority", "Type", "Medication", "Message"])
         self.alerts.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -102,7 +120,9 @@ class DashboardPage(QWidget):
         layout.addLayout(top)
         layout.addLayout(grid)
         layout.addLayout(self.charts, 1)
-        layout.addWidget(QLabel("Alerts (advisory only: nothing is ordered or posted automatically)"))
+        section = QLabel("Alerts (advisory only: nothing is ordered or posted automatically)")
+        section.setObjectName("section")
+        layout.addWidget(section)
         layout.addWidget(self.alerts)
         self.refresh()
 
@@ -121,17 +141,14 @@ class DashboardPage(QWidget):
         self.status.setText(f"Data as of {figures['as_of']}")
         self.cards["Inventory value"].set("$" + format(float(figures["inventory_value"]), ",.0f"))
         self.cards["Medications"].set(str(figures["medications"]))
-        self.cards["Below reorder point"].set(str(figures["below_reorder_point"]))
-        self.cards["Lots expiring in 60 days"].set(str(figures["expiring_lots"]))
+        self.cards["Below reorder point"].set(str(figures["below_reorder_point"]), figures["below_reorder_point"] > 0)
+        self.cards["Lots expiring in 60 days"].set(str(figures["expiring_lots"]), figures["expiring_lots"] > 0)
         self.cards["Units on order"].set(format(int(figures["units_on_order"]), ","))
         self.cards["Open purchase orders"].set(str(figures["open_orders"]))
         self.cards["Units dispensed, last 30 days"].set(format(int(figures["units_dispensed_30d"]), ","))
-        while self.charts.count():
-            item = self.charts.takeAt(0)
-            if item.widget():
-                item.widget().setParent(None)  # leave the layout at once, so no old chart stays on screen
-        self.charts.addWidget(bar_chart("Inventory value of the top 8 medications ($)", [n[:18] for n, _ in top], [v for _, v in top], "#0E4D5B"))
-        self.charts.addWidget(bar_chart(f"Units dispensed per month, {monthly[0][0]} to {monthly[-1][0]}" if monthly else "Units dispensed per month", [f"{m[5:7]}/{m[2:4]}" for m, _ in monthly], [u for _, u in monthly], "#2A9D8F"))
+        fill_bar_chart(self.top_chart, "Inventory value of the top 8 medications ($)", [n[:12] for n, _ in top], [v for _, v in top], "#0E4D5B", [f"{n} ($)" for n, _ in top])
+        fill_bar_chart(self.month_chart, f"Units dispensed per month, {monthly[0][0]} to {monthly[-1][0]}" if monthly else "Units dispensed per month",
+                       [f"{m[5:7]}/{m[2:4]}" for m, _ in monthly], [u for _, u in monthly], "#2A9D8F", [f"{m} (units)" for m, _ in monthly])
         self.alerts.setRowCount(len(alerts))
         for r, a in enumerate(alerts):
             for c, v in enumerate([a.priority, a.kind, a.display_name, a.message]):
@@ -141,6 +158,9 @@ class DashboardPage(QWidget):
 
 
 class CatalogPage(QWidget):
+    dispense_requested = Signal(str)  # medication ID
+    adjust_requested = Signal(str)  # batch ID
+
     def __init__(self, factory):
         super().__init__()
         self.factory = factory
@@ -154,11 +174,13 @@ class CatalogPage(QWidget):
         self.medications.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.medications.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.medications.itemSelectionChanged.connect(self.load_lots)
-        self.lots = QTableWidget(0, 7)
-        self.lots.setHorizontalHeaderLabels(["Lot", "Supplier", "Received", "Expires", "On hand", "Unit cost", "Status"])
+        self.lots = QTableWidget(0, 8)
+        self.lots.setHorizontalHeaderLabels(["Batch", "Lot", "Supplier", "Received", "Expires", "On hand", "Unit cost", "Status"])
+        self.lots.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.lots.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.lots.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.lot_title = QLabel("Lots of the selected medication")
-        self.lot_title.setStyleSheet("font-weight:600;")
+        self.lot_title.setObjectName("section")
 
         top = QHBoxLayout()
         top.addWidget(title_label("Medications"))
@@ -170,6 +192,19 @@ class CatalogPage(QWidget):
         layout.addWidget(self.medications, 3)
         layout.addWidget(self.lot_title)
         layout.addWidget(self.lots, 2)
+        actions = QHBoxLayout()
+        self.to_dispense = QPushButton("Dispense this medication")
+        self.to_adjust = QPushButton("Adjust the selected lot")
+        for b in (self.to_dispense, self.to_adjust):
+            b.setProperty("secondary", True)
+            b.setEnabled(False)
+            actions.addWidget(b)
+        actions.addStretch()
+        self.to_dispense.clicked.connect(lambda: self.dispense_requested.emit(self.current_medication))
+        self.to_adjust.clicked.connect(lambda: self.adjust_requested.emit(self.lots.item(self.lots.currentRow(), 0).text()))
+        self.lots.itemSelectionChanged.connect(lambda: self.to_adjust.setEnabled(self.lots.currentRow() >= 0))
+        layout.addLayout(actions)
+        self.current_medication = ""
         self.rows: list[dict] = []
         self.load_medications()
 
@@ -199,6 +234,9 @@ class CatalogPage(QWidget):
         if not selected:
             return
         row = self.rows[selected[0].row()]
+        self.current_medication = row["MedicationID"]
+        self.to_dispense.setEnabled(True)
+        self.to_adjust.setEnabled(False)
         try:
             with session_scope(self.factory) as session:
                 lots = CatalogService(session).lots(PHARMACY_ID, row["MedicationID"])
@@ -208,7 +246,9 @@ class CatalogPage(QWidget):
         self.lot_title.setText(f"Lots of {row['DisplayName']} ({len(lots)})")
         self.lots.setRowCount(len(lots))
         for r, lot in enumerate(lots):
-            for c, v in enumerate([lot["LotNumber"], lot["Supplier"], lot["DateReceived"], lot["ExpirationDate"], lot["QuantityOnHand"],
+            for c, v in enumerate([lot["BatchID"], lot["LotNumber"], lot["Supplier"], lot["DateReceived"], lot["ExpirationDate"], lot["QuantityOnHand"],
                                    f"${float(lot['UnitCost']):,.4f}", lot["Status"]]):
                 self.lots.setItem(r, c, cell(v))
+            colors = {"USABLE": "#1E7F5C", "EXPIRED": "#B23A48", "EMPTY": "#7A8A90"}
+            self.lots.item(r, 7).setForeground(QBrush(QColor(colors[lot["Status"]])))
         self.lots.resizeColumnsToContents()
