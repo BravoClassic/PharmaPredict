@@ -457,5 +457,13 @@ class MainWindow(QMainWindow):
         guide.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[2]/"docs"/"USER_GUIDE.md"))))
         keys=help_menu.addAction("Keyboard shortcuts")
         keys.triggered.connect(lambda: QMessageBox.information(self,"Keyboard shortcuts","\n".join(f"Ctrl+{i+1}   {n}" for i,n in enumerate(self.SCREENS))))
+        forecast_menu=self.menuBar().addMenu("Analytics")
+        forecast=forecast_menu.addAction("Advanced demand forecasting")
+        forecast.triggered.connect(self.open_forecasting)
         about=help_menu.addAction("About PharmaPredict")
         about.triggered.connect(lambda: QMessageBox.information(self,"About PharmaPredict","PharmaPredict: a perpetual pharmacy inventory prototype.\nCISC 520, Mercy University.\nDaniel Cardona Velasquez and Dare Akinpelu.\n\n"+self.connection.text()))
+
+    def open_forecasting(self):
+        from app.ui.forecasting import ForecastDialog
+        dialog=ForecastDialog(self.factory,self)
+        dialog.exec()
